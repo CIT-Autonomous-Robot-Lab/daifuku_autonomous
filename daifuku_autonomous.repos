@@ -10,7 +10,7 @@ repositories:
   src/emcl3d:
     type: git
     url: https://github.com/NOPLAB/emcl3d.git
-    version: f8de4d44741d3383f3787afa2b99f564f0c85f94
+    version: 5af3394c8b9f94f2b8f49810900c2ed5f6ee12e4
   src/value_iteration3:
     type: git
     url: https://github.com/NOPLAB/value_iteration3.git
