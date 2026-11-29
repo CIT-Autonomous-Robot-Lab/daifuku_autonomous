@@ -15,7 +15,7 @@
 import os
 
 from daifuku_config import params
-from launch import LaunchDescription
+from launch import LaunchContext, LaunchDescription, Substitution
 from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration as LC
@@ -25,6 +25,17 @@ from launch_ros.descriptions import ParameterFile, ParameterValue
 from nav2_common.launch import RewrittenYaml
 
 from daifuku_navigation_launch import backends, nav2_params
+
+
+class ExternalPoseMaxAge(Substitution):
+    """Resolve the freshness limit after composing the site parameters."""
+
+    def perform(self, context: LaunchContext) -> str:
+        if LC('localization').perform(context) == 'vi':
+            return '0.0'
+        configured = params.load(LC('params_file').perform(context))
+        vi = configured.get('vi_planner', {}).get('ros__parameters', {})
+        return str(vi.get('external_pose_max_age_sec', 0.5))
 
 
 def generate_launch_description():
@@ -86,9 +97,9 @@ def generate_launch_description():
                      'pose_topic': PythonExpression([
                          "'initialpose' if ", vi_localization, " else 'vi_pose_from_tf'",
                      ]),
-                     'external_pose_max_age_sec': ParameterValue(PythonExpression([
-                         '0.0 if ', vi_localization, ' else 0.5',
-                     ]), value_type=float),
+                     'external_pose_max_age_sec': ParameterValue(
+                         ExternalPoseMaxAge(), value_type=float,
+                     ),
                      'scan_topic': LC('scan_topic'),
                  }], remappings=tf + [('cmd_vel', PythonExpression([
                      "'cmd_vel_nav' if '", smooth,
