@@ -17,3 +17,4 @@ src/daifuku_config/site text eol=lf
 # つくば2026の大きなPGMだけはGit LFSで保持する。
 src/daifuku_maps/maps/tsukuba2026/tsukuba2026.pgm filter=lfs diff=lfs merge=lfs -text
 src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified.pgm filter=lfs diff=lfs merge=lfs -text
+src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified_030m.pgm filter=lfs diff=lfs merge=lfs -text
