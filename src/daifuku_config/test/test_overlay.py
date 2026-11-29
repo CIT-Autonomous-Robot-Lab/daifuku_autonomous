@@ -237,7 +237,9 @@ class OverlayTest(unittest.TestCase):
                     self.assertEqual(params['map_scale'], 1)
                     expected['map_scale'] = 1
                     expected['action_forward_m'] = [0.8, -0.4, 0.0, 0.4, 0.8, 0.0, 0.4, 0.8]
-                    expected['action_rotation_deg'] = [0.0, 0.0, -45.0, -45.0, -20.0, 45.0, 45.0, 20.0]
+                    expected['action_rotation_deg'] = [
+                        0.0, 0.0, -45.0, -45.0, -20.0, 45.0, 45.0, 20.0,
+                    ]
                     expected['waypoint_prefetch'] = False
                     self.assertEqual(params, expected)
 
