@@ -18,11 +18,12 @@ daifuku_navigation:
       min_velocity: [-1.0, 0.0, -3.14]  # 既定 [-0.4, 0.0, -1.0]: 上と対
   vi_planner:
     ros__parameters:
-      map_scale: 2  # 既定 1: 内部解像度0.20mを維持
+      solver: frontier2d_sparse_compact
+      map_scale: 3  # 既定 1: VIの内部解像度を0.30mにする
       action_names: ["forward", "back", "right", "rightfwsl", "rightfw", "left", "leftfwsl", "leftfw"]  # 既定 6手: 旋回前進を2段にした8手
-      action_forward_m: [0.8, -0.4, 0.0, 0.4, 0.8, 0.0, 0.4, 0.8]  # 既定 6手: 直進0.8m、旋回前進0.4/0.8m
-      action_rotation_deg: [0.0, 0.0, -45.0, -45.0, -20.0, 45.0, 45.0, 20.0]  # 既定 6手: 据え切り・低速旋回45度、高速旋回20度
-      goal_margin_radius: 0.5  # 断片 0.5: 0.2m/cell・前進0.4/0.8mの下限0.4mを共通設定に依らず保つ
+      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]  # 移動量を0.30mのセル幅に揃える
+      action_rotation_deg: [0.0, 0.0, -42.0, -42.0, -18.0, 42.0, 42.0, 18.0]  # 姿勢グリッドの6度刻みに揃える
+      goal_margin_radius: 0.5  # 共通設定が変わっても津田沼の到達許容半径は0.50mを維持
       max_rollout_steps: 100000  # 既定 10000: 大域の回り込みを許す
       cost_drawing_threshold: 600  # 既定 60: 広域の表示範囲を広げる
       early_start: true  # 既定 false: 方策が接続した時点で開始する
