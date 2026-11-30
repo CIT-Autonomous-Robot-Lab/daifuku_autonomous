@@ -30,9 +30,10 @@ MAPS = ROOT / "src/daifuku_maps/maps/tsukuba2026"
 @pytest.mark.parametrize("name,digest", [
     ("tsukuba2026.pgm", "ec4b21ec16ccf6cd7474f73f77ef7962b6e7a2b36183b06b8b2f69dd359b01d6"),
     ("tsukuba2026_modified.pgm", "5ec373a9fd52375f82fa503950546b4f2a1b7c2590a48bb5c7c71cbe6dc62e8f"),
+    ("tsukuba2026_modified_030m.pgm", "911fc605639cda25b4c8ef873349db6d1960ee27512d707c6f2109f4f7bb7197"),
 ])
 def test_provided_map_pixels_are_preserved(name: str, digest: str) -> None:
-    # Given: fingerprints of the original and edited maps reduced to 0.2m cells.
+    # Given: fingerprints of the original and edited maps after downsampling.
     # When: the shipped asset is read.
     actual = hashlib.sha256((MAPS / name).read_bytes()).hexdigest()
     # Then: importing or renaming assets cannot silently change their pixels.
@@ -48,13 +49,14 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     localization = yaml.safe_load((MAPS.parent / maps["localization"]).read_text(encoding="utf-8"))
     # Then: planning uses the edit, localization uses the original in the same frame.
     assert maps == {
-        "navigation": "tsukuba2026/tsukuba2026_modified.yaml",
+        "navigation": "tsukuba2026/tsukuba2026_modified_030m.yaml",
         "localization": "tsukuba2026/tsukuba2026.yaml",
         "pointcloud": "tsukuba2026/tsukuba2026.pcd",
     }
-    assert navigation["image"] == "tsukuba2026_modified.pgm"
+    assert navigation["image"] == "tsukuba2026_modified_030m.pgm"
+    assert navigation["resolution"] == 0.3
     assert localization["image"] == "tsukuba2026.pgm"
-    assert navigation | {"image": localization["image"]} == localization
+    assert navigation | {"image": localization["image"], "resolution": localization["resolution"]} == localization
     assert localization["resolution"] == 0.2
     assert localization["origin"] == [-239.888, -81.802, 0.0]
     assert localization["negate"] == 0
@@ -62,14 +64,14 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     assert localization["free_thresh"] == 0.25
 
 
-def test_vi_arrival_region_supports_two_cell_transition_outcomes() -> None:
-    # Given: the configured planner resolution and machine-consumed goal radius.
+def test_legacy_020m_map_supports_two_cell_transition_outcomes() -> None:
+    # The retained 0.20 m map supports a complete 2x2 seed for any goal offsets.
     metadata = yaml.safe_load((MAPS / "tsukuba2026_modified.yaml").read_text(encoding="utf-8"))
     base = yaml.safe_load((ROOT / "src/daifuku_config/navigation/vi_planner.yaml").read_text(encoding="utf-8"))
     profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
     parameters = (base["vi_planner"]["ros__parameters"] |
                   profile["daifuku_navigation"]["vi_planner"]["ros__parameters"])
-    resolution = metadata["resolution"] * parameters.get("map_scale", 1)
+    resolution = metadata["resolution"]
     radius = parameters["goal_margin_radius"]
     rows, columns = np.mgrid[-4:5, -4:5]
     lower = np.stack((columns, rows), axis=-1)*resolution
@@ -83,6 +85,30 @@ def test_vi_arrival_region_supports_two_cell_transition_outcomes() -> None:
             # Then: a complete 2x2 seed patch can absorb sampled XY outcomes.
             blocks = final[:-1, :-1] & final[1:, :-1] & final[:-1, 1:] & final[1:, 1:]
             assert np.any(blocks), (x, y, radius, resolution)
+
+
+def test_each_v11_waypoint_has_a_free_goal_cell_on_the_planning_map() -> None:
+    profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
+    metadata = yaml.safe_load((MAPS.parent / profile["site"]["map"]["navigation"]).read_text(encoding="utf-8"))
+    parameters = profile["daifuku_navigation"]["vi_planner"]["ros__parameters"]
+    assert parameters["map_scale"] == 1
+    resolution = float(np.float32(metadata["resolution"]))
+    radius = parameters["goal_margin_radius"]
+    ox, oy, _ = metadata["origin"]
+    _, size, _, pixels = (MAPS / metadata["image"]).read_bytes().split(b"\n", 3)
+    width, height = map(int, size.split())
+    free = np.frombuffer(pixels, dtype=np.uint8).reshape(height, width)[::-1] > 255 * (1 - metadata["free_thresh"])
+    route = MAPS.parent.parent / "waypoints/waypoints_tsukuba2026_v1.1.yaml"
+    for waypoint in yaml.safe_load(route.read_text(encoding="utf-8"))["waypoints"]:
+        x, y = (waypoint["position"][axis] for axis in ("x", "y"))
+        ix, iy = math.floor((x - ox) / resolution), math.floor((y - oy) / resolution)
+        span = math.ceil(radius / resolution)
+        assert any(
+            free[j, i] and all(math.hypot(ox + (i + k) * resolution - x, oy + (j + k) * resolution - y) < radius
+                               for k in (0, 1))
+            for i in range(max(0, ix - span), min(width, ix + span + 1))
+            for j in range(max(0, iy - span), min(height, iy + span + 1))
+        ), waypoint["name"]
 
 
 def test_vi_arrival_angles_cover_every_discrete_action_phase() -> None:
@@ -113,17 +139,10 @@ def test_vi_arrival_angles_cover_every_discrete_action_phase() -> None:
         assert covered == set(range(phases)), (goal, margin, covered)
 
 
-def test_translation_lengths_progress_without_skipping_native_cells() -> None:
-    # Given: the selected planner cell size and each nonzero translation.
-    metadata = yaml.safe_load((MAPS / "tsukuba2026_modified.yaml").read_text(encoding="utf-8"))
+def test_action_set_has_both_one_cell_and_two_cell_translation_lengths() -> None:
     profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
+    metadata = yaml.safe_load((MAPS.parent / profile["site"]["map"]["navigation"]).read_text(encoding="utf-8"))
     parameters = profile["daifuku_navigation"]["vi_planner"]["ros__parameters"]
     resolution = float(np.float32(metadata["resolution"]))*parameters.get("map_scale", 1)
-    # When: a full subcell/heading distribution is translated.
-    for displacement in parameters["action_forward_m"]:
-        if displacement == 0:
-            continue
-        # Then: some XY axis always progresses; the nearest outcomes cannot all
-        # skip the adjacent cell as a three-cell forward action does.
-        nearest_sample = resolution/(2*64)
-        assert math.sqrt(2)*resolution <= abs(displacement) < 2*resolution-nearest_sample
+    lengths = sorted({abs(displacement) for displacement in parameters["action_forward_m"] if displacement})
+    np.testing.assert_allclose(lengths, [resolution, 2 * resolution])

@@ -1,8 +1,7 @@
 # 提供された2026地図を使う。2025や旧GLIM地図の順路は共用しない。
-# 地図以外はtsudanumaとそろえる。
 site:
   map:
-    navigation: tsukuba2026/tsukuba2026_modified.yaml  # /map: 提供された編集済み地図
+    navigation: tsukuba2026/tsukuba2026_modified_030m.yaml  # /map: 編集済み原図を0.30mに縮小
     localization: tsukuba2026/tsukuba2026.yaml  # /map_loc: 提供された元地図
     pointcloud: tsukuba2026/tsukuba2026.pcd
 
@@ -13,11 +12,12 @@ daifuku_perception:
 daifuku_navigation:
   vi_planner:
     ros__parameters:
-      map_scale: 1  # 既定 1: 0.2mの地図をそのまま使う (tsudanumaの内部解像度と同じ)
+      solver: frontier2d_sparse_compact
+      map_scale: 1  # 0.30mの計画用地図をそのまま使う
       action_names: ["forward", "back", "right", "rightfwsl", "rightfw", "left", "leftfwsl", "leftfw"]  # 既定 6手: mugimaruと同じ8手
-      action_forward_m: [0.8, -0.4, 0.0, 0.4, 0.8, 0.0, 0.4, 0.8]  # 既定 6手: mugimaruの並進量
-      action_rotation_deg: [0.0, 0.0, -45.0, -45.0, -20.0, 45.0, 45.0, 20.0]  # 既定 6手: mugimaruの旋回量
-      goal_margin_radius: 0.5  # 断片 0.5: 0.2m/cell・前進0.4/0.8mの下限0.4mを共通設定に依らず保つ
+      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]  # 移動量を0.30mのセル幅に揃える
+      action_rotation_deg: [0.0, 0.0, -42.0, -42.0, -18.0, 42.0, 42.0, 18.0]  # 姿勢グリッドの6度刻みに揃える
+      goal_margin_radius: 0.5  # 共通設定が変わっても筑波2026の到達許容半径は0.50mを維持
       max_rollout_steps: 100000  # 既定 10000: 大域の回り込みを許す
       cost_drawing_threshold: 600  # 既定 60: mugimaruの表示範囲
       early_start: true  # 既定 false: 方策が接続した時点で開始する

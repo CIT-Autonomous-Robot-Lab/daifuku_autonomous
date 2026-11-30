@@ -2,19 +2,22 @@
 
 2026-11-22に提供された0.05 mの地図（`20261122.zip`）を使う。
 元画像・編集画像を4×4セルの最小画素値で0.2 mへ縮小し、障害物を残す。実寸と原点は保つ。
-幅14466画素は4で割り切れないため、右端は白（255）で補ってから縮小した。
+計画用は編集済みの0.05 m原図から直接、6×6セルの最小画素値で0.30 mへ縮小する。
+縮小倍率で割り切れない端は白（255）で補ってから縮小した。
 XCFは編集用なので配置しない。
-PGMの2枚はGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`を実行する。
+PGMはGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`を実行する。
 
 | 用途 | ファイル |
 | --- | --- |
-| 計画用 `/map` | `tsukuba2026_modified.yaml` / `tsukuba2026_modified.pgm` |
+| 計画用 `/map` | `tsukuba2026_modified_030m.yaml` / `tsukuba2026_modified_030m.pgm` |
+| 編集地図の0.20 m版（参照用） | `tsukuba2026_modified.yaml` / `tsukuba2026_modified.pgm` |
 | 2D自己位置推定用 `/map_loc` | `tsukuba2026.yaml` / `tsukuba2026.pgm` |
 | EMCL3D自己位置推定用 | `tsukuba2026.pcd` |
 | 順路 | `../../waypoints/waypoints_tsukuba2026_v1.1.yaml`（旧版は`_v1.0`） |
 
-PGMは3617 × 2151セル、解像度0.2 m、原点は`[-239.888, -81.802, 0.0]`。
-VIは`map_scale: 1`で0.2 mをそのまま使う（tsudanumaの内部解像度と同じ）。
+0.20 m版は3617 × 2151セル、0.30 m版は2411 × 1434セル。原点は共通で`[-239.888, -81.802, 0.0]`。
+VIは`map_scale: 1`で0.30 mをそのまま使う。Piの隔離試験ではv1.1の15点中13点で経路が出た。
+`waypoint_6 → waypoint_7` と `waypoint_7 → waypoint_8` は `LoopDetected` で経路が出ていない。
 順路は2版ある。v1.0は以前に提供された24点、v1.1は`20261122.zip`の`waypoints.yaml`の
 15点（うち停止点12点）で、どちらも提供されたまま配置する。
 以前のGLIM地図・市役所参照経路とは座標が異なるため共用しない。
