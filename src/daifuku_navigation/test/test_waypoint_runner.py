@@ -15,8 +15,10 @@
 import importlib.util
 from pathlib import Path
 import time
+from typing import Callable
 
 from geometry_msgs.msg import PoseStamped
+from nav2_msgs import msg as nav2_msg
 from nav2_msgs.action import FollowWaypoints
 from nav_msgs.msg import Path as Route
 import pytest
@@ -54,6 +56,7 @@ class Harness(Node):
         self.goals = []
         self.hold = False
         self.release = Future()
+        self.missed_index: int | None = None
         self.status = ''
         self.next = None
         ActionServer(self, FollowWaypoints, 'follow_waypoints', self._execute)
@@ -69,7 +72,17 @@ class Harness(Node):
         if self.hold:
             await self.release
         goal_handle.succeed()
-        return FollowWaypoints.Result()
+        result = FollowWaypoints.Result()
+        if self.missed_index is not None:
+            field_type = result.get_fields_and_field_types()['missed_waypoints']
+            if 'WaypointStatus' in field_type:
+                result.missed_waypoints = [
+                    nav2_msg.WaypointStatus(waypoint_index=self.missed_index)]
+            elif 'MissedWaypoint' in field_type:
+                result.missed_waypoints = [nav2_msg.MissedWaypoint(index=self.missed_index)]
+            else:
+                result.missed_waypoints = [self.missed_index]
+        return result
 
     def _on_status(self, msg):
         self.status = msg.data
@@ -124,6 +137,33 @@ def test_stop_waypoint_pauses_and_resume_alone_continues(system):
     spin_until(lambda: harness.next == 0 and harness.status.startswith('Succeeded'),
                'second segment')
     assert harness.goals == [[0.0, 1.0], [2.0, 3.0]]
+
+
+@pytest.mark.parametrize(('missed_index', 'resumable'), [(1, False), (0, True)])
+def test_only_reaching_the_stop_waypoint_allows_resume(
+    system: tuple[
+        runner_module.WaypointRunner, Harness, Callable[[Callable[[], bool], str], None],
+    ],
+    missed_index: int,
+    resumable: bool,
+) -> None:
+    _, harness, spin_until = system
+    harness.hold = True
+    harness.missed_index = missed_index
+    harness.start_pub.publish(Empty())
+    spin_until(lambda: harness.next == -1 and bool(harness.goals), 'segment in flight')
+    harness.release.set_result(None)
+    spin_until(lambda: harness.next != -1, 'segment finished')
+    assert harness.next == (2 if resumable else 0)
+
+    harness.missed_index = None
+    harness.resume_pub.publish(Empty())
+    if resumable:
+        spin_until(lambda: len(harness.goals) == 2, 'resumed segment')
+        assert harness.goals == [[0.0, 1.0], [2.0, 3.0]]
+    else:
+        spin_until(lambda: 'resume ignored' in harness.status, 'rejected resume')
+        assert harness.goals == [[0.0, 1.0]]
 
 
 def test_same_route_again_keeps_the_pause_but_a_new_route_drops_it(system):

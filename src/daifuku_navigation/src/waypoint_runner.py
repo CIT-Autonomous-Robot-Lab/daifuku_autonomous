@@ -108,8 +108,7 @@ class WaypointRunner(Node):
         if not self._client.server_is_ready():
             self._report('Error: follow_waypoints action server is unavailable')
             return
-        # 停止点で区切る。止まるのは区間の終わりにゴールが SUCCEEDED で返るからで、
-        # vi_planner 側には停止の概念を持たせていない。
+        # 停止点で区切る。vi_planner 側には停止点の概念を持たせていない。
         end = self._next
         while end + 1 < len(self._route) and end not in self._stops:
             end += 1
@@ -143,17 +142,22 @@ class WaypointRunner(Node):
 
     def _on_result(self, future) -> None:
         response = future.result()
-        missed = len(response.result.missed_waypoints)
-        suffix = f' ({missed} waypoint(s) missed)' if missed else ''
+        missed = response.result.missed_waypoints
+        suffix = f' ({len(missed)} waypoint(s) missed)' if missed else ''
         start, end = self._segment
         self._following = False
+        self._next = 0
         # 走っているあいだに順路が差し替わったら、区間の番号は新しい順路を指さない。
         if (response.status == GoalStatus.STATUS_SUCCEEDED
                 and self._segment_key == self._route_key and end + 1 < len(self._route)):
+            # SUCCEEDED でも未到達の点があり得る。番号は区間内で、ROS 版ごとに型が異なる。
+            if any(getattr(point, 'waypoint_index', getattr(point, 'index', point)) == end - start
+                   for point in missed):
+                self._report(f'Failed to reach stop waypoint {end}{suffix}')
+                return
             self._next = end + 1
             self._report(f'Stopped at waypoint {end} - press Resume (B) to continue{suffix}')
             return
-        self._next = 0
         text = {
             GoalStatus.STATUS_SUCCEEDED: 'Succeeded',
             GoalStatus.STATUS_CANCELED: 'Canceled',
