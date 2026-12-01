@@ -41,16 +41,15 @@ SHMを使うため、`compose.common.yaml`は`ipc: host`で`/dev/shm`をホス�
 
 ## ビルドと起動
 
-イメージが持つのは`shell.nix`で固定した依存とツールチェーンだけです。
+イメージには`shell.nix`で固定した依存とツールチェーンだけが入ります。
 Nixの取得用ステージを分け、最終イメージには必要な依存だけを取り出します。
-ワークスペースのソースは
-composeがリポジトリ全体を `/opt/ros_ws` に bind mount し、`up`のたびに
-コンテナの中で`colcon build`します。
+Composeはソースを含むリポジトリ全体を `/opt/ros_ws` に bind mount します。
+`up`のたびに、コンテナ内で`colcon build`を実行します。
 `up`はまず`workspace-build`サービスを走らせ、その正常終了を待ってから`ros2`と
 `raspicat`を起動します。
 
-**リポジトリルートで実行します。** どのComposeファイルを使うかはルートの`.env`が持つので、
-別のディレクトリからだと`no configuration file provided`で止まります。`.env`が無ければ
+**リポジトリルートで実行します。** 使用するComposeファイルはルートの`.env`で指定します。
+別のディレクトリから実行すると`no configuration file provided`で止まります。`.env`が無ければ
 先に`.env.example`から作ってください（[本体ドライバを選ぶ](#本体ドライバを選ぶ)）。
 
 ```bash
@@ -59,23 +58,25 @@ docker compose up -d
 docker compose ps
 ```
 
-初回の`up`はワークスペース全体を建てるので時間がかかります（Raspberry Pi 4で
-1〜2時間、大半は価値反復プランナのRustのreleaseビルド）。2回目以降は変更のあった
-パッケージだけが建て直されます。構成やROS環境を変えたときは、生成物を手で消してから建て直します
+初回の`up`はワークスペース全体をビルドするため、時間がかかります。Raspberry Pi 4では
+1〜2時間かかり、その大半を価値反復プランナのRustのreleaseビルドが占めます。
+2回目以降は変更のあったパッケージだけを再ビルドします。構成やROS環境を変えたときは、
+生成物を手で消してから再ビルドします
 （[日常操作](../usage/operations.md#設定変更を反映する)）。
 成果物はホストのリポジトリ直下の `build/`・`install/`・`log/` に残ります。
 名前付きボリュームは使いません。
 
-`BUILD_JOBS`が効くのは`up`のときの`colcon build`だけです（既定は4＝Pi 4の
-全コア）。メモリが不足してOOMで落ちるときだけ減らします。
+環境変数`BUILD_JOBS`で並列数を変えられるのは、`up`時の`colcon build`だけです。
+既定は4で、Pi 4の全コアを使います。メモリが不足してOOMで終了するときだけ減らします。
 
 ```bash
 BUILD_JOBS=1 docker compose up -d
 ```
 
-**イメージのビルドには効きません。**そちらを絞るときは`--build-arg`で明示します
-（環境変数を渡すだけで効いてしまうと、`up`を絞った瞬間にイメージのビルド
-キャッシュが全部外れて1〜2時間の焼き直しになるため）。
+**環境変数だけではイメージのビルドの並列数は変わりません。** イメージのビルドで
+並列数を減らすときは`--build-arg`で指定します。環境変数だけで変わる設定だと、
+`up`の並列数を減らしただけでイメージのビルドキャッシュがすべて使えなくなり、
+再ビルドに1〜2時間かかるためです。
 
 ```bash
 docker compose build --build-arg BUILD_JOBS=1
@@ -91,7 +92,7 @@ docker compose up -d
 ## Composeの構成
 
 `COMPOSE_FILE`は`compose.common.yaml`を先に、ドライバ別ファイルを後に並べます。
-逆順ではcommonのplaceholderが勝ち、`raspicat`がexit 1で止まります。
+逆順ではcommonのplaceholderが適用され、`raspicat`がexit 1で止まります。
 ドライバ側からcommonを`include`するとサービス上書きが競合するので、2ファイルを重ねます。
 
 - `compose.original.yaml`: 自前ドライバ。既定で、Pi 5では必須
@@ -118,22 +119,22 @@ sed -i 's|^COMPOSE_FILE=.*|COMPOSE_FILE=docker/raspberrypi/compose.common.yaml:d
 docker compose up -d
 ```
 
-`.env`の`USE_MID360_IMU`（既定`true`）は、同じ`robot.launch.py`が
-立てるドライバとEKFの両方へ効きます。
+`.env`の`USE_MID360_IMU`（既定`true`）は、同じ`robot.launch.py`が起動する
+ドライバとEKFの両方に適用されます。
 
 ```bash
 sed -i 's|^#*USE_MID360_IMU=.*|USE_MID360_IMU=false|' .env
 docker compose up -d    # 環境変数は起動時に読まれるのでコンテナを作り直す
 ```
 
-読むのは`raspicat`サービス1つだけです。**ドライバもEKFも同じlaunch
-（`robot.launch.py`）が立てるので、片方だけ切り替わる状態は作れません。**
-配線と、`true`のときの注意（**機体の電源投入時に静止させること**——バイアス測定は
-bootのタイミングになりました）は[LiDARとオドメトリ](lidar.md#imuと車輪オドメトリ)。
+この値を読むのは`raspicat`サービス1つだけです。ドライバとEKFは同じlaunch
+（`robot.launch.py`）で起動するため、片方だけを切り替えることはできません。
+`true`のときはboot時にバイアスを測定するようになったため、**機体の電源投入時は静止させてください。**
+配線と注意点は[LiDARとオドメトリ](lidar.md#imuと車輪オドメトリ)を参照してください。
 
-もう1つ`LIDAR`（既定`mid360`。`2d`はraspicatのURG）があり、`raspicat`サービスの
-`lidar:=`と、自律移動・地図作成側の`/scan`を作る段へ展開されます。
-**ドライバを立てるのは`raspicat`だけ**ですが、`navigation` / `mapping`側も
+`LIDAR`（既定`mid360`。`2d`はraspicatのURG）は`raspicat`サービスの
+`lidar:=`と、自律移動・地図作成側で`/scan`を生成する処理に渡されます。
+ドライバを起動するのは`raspicat`だけですが、`navigation` / `mapping`側も
 同じ`LIDAR`と`LIDAR_DRIVER`を読むので、両側を揃えてください。
 
 ```bash
@@ -141,15 +142,15 @@ sed -i 's|^#*LIDAR=.*|LIDAR=2d|' .env
 docker compose up -d
 ```
 
-**`.env`は2つ読まれ、値は合成されます。** リポジトリルートのものと、
-`docker/raspberrypi/.env`（`provision.sh`が`ROS_DOMAIN_ID`と`BUILD_JOBS`を書いて生成する）
-の両方で、**同じキーが両方にあるとあちらが勝ちます**。`COMPOSE_FILE`だけはルート側でしか
-効きません。
+読み込む`.env`は2つあります。リポジトリルートの`.env`と`docker/raspberrypi/.env`です。
+後者は`provision.sh`が`ROS_DOMAIN_ID`と`BUILD_JOBS`を書いて生成します。
+同じキーが両方にある場合は**`docker/raspberrypi/.env`の値が優先**されます。
+`COMPOSE_FILE`だけはルート側でしか指定できません。
 
 `compose.original.yaml`のほうは`raspicat`サービスに`driver:=original`を渡し、
 `/sys/class/pwm`まわりのマウントを足します。Pi 5では必須、Pi 4では任意です。Pi 4で自前実装を選ぶときはrtmouseを載せないでください。
-両方がGPIO 16/6/5とPWMを奪い合いますが、rtmouseはレジスタを直書きするためカーネルは
-衝突を検出しません（ノード側が起動時に拒否します）。機種ごとの前提と確認手順は
+両方がGPIO 16/6/5とPWMを使うと競合します。rtmouseはレジスタに直接書き込むため、
+カーネルは競合を検出しませんが、ノードは起動時に拒否します。機種ごとの前提と確認手順は
 [Raspberry Pi 4で動かす](raspberry-pi-4.md)と[Raspberry Pi 5で動かす](raspberry-pi-5.md)に
 まとめています。
 
@@ -231,7 +232,7 @@ docker compose logs
 docker compose down
 ```
 
-キャッシュを使わず再ビルドする場合:
+キャッシュを使わずに再ビルドするには、次を実行します。
 
 ```bash
 docker compose build --no-cache

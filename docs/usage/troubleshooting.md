@@ -2,16 +2,17 @@
 
 ## EMCL2が`failed to compute odom pose`／`can't get odometry info`と出る
 
-`odom -> base_footprint`が誰も配信していない状態です。EMCL2は`map -> odom`を出す前に
-この区間を引くので、無ければ何も推定できません。まず配信元が生きているか見ます。
+`odom -> base_footprint`の配信元がない状態です。EMCL2は`map -> odom`を出す前に
+この区間のTFを参照するため、配信されていなければ推定できません。
+まず配信元が動作しているか確認します。
 
 ```bash
 ros2 topic hz /odom
 ros2 run tf2_ros tf2_echo odom base_footprint
 ```
 
-`Invalid frame ID "odom"`が返るなら本体ドライバが死んでいます。ログには何も出ないので
-（ノードは`activated`まで到達してから落ちる）、プロセスの状態を直接見てください。
+`Invalid frame ID "odom"`が返るなら本体ドライバが停止しています。ノードは
+`activated`まで到達してから停止し、ログには何も出ないので、プロセスの状態を直接確認してください。
 
 ```bash
 ps -eo pid,stat,comm | grep raspimouse    # Zl+ = ゾンビ
@@ -40,7 +41,7 @@ note: raspimouse[...] exited with preempt_count 1
 ls -l /sys/bus/spi/drivers/mcp320x/    # spi0.0 -> ... があれば競合
 ```
 
-rtmouseもMCP3204を自前で叩くので、両者が同じデバイスを取り合う形です。光センサを
+rtmouseもMCP3204に直接アクセスするため、両方のドライバが同じデバイスを使おうとして競合します。光センサを
 使いたい場合は`mcp320x`をブラックリストに入れてから試してください。
 
 **oopsが出た後はリブートしてください。** ロックを握ったままプロセスが死ぬので
@@ -59,7 +60,7 @@ ros2 topic hz /cmd_vel_teleop        # 手動入力が届いているか
 ```
 
 手動側の優先度が高いため、自律側が配信中でも手動指令は通ります。
-入力があるのに`/cmd_vel_mux`が出ない場合は、`twist_mux`の起動状態と設定を確認します。
+手動入力が届いているのに`/cmd_vel_mux`が配信されない場合は、`twist_mux`の起動状態と設定を確認します。
 パネルはゴール実行中にteleopを無効化するので、「中断」で手動へ戻してください。
 パッドはSTART長押しでteleopへ入りますが、ゴールは取り消さず、切ると自律走行が再開します。
 最後の手動指令から`timeout`（0.5秒）が過ぎると自律側へ譲るため、
@@ -155,8 +156,9 @@ ls -l /dev/shm | head
 `/follow_waypoints`を出すのは**`vi_planner`だけ**で、navigationの公開launchが立てます。
 `robot.launch.py`だけでは出ません。
 
-**`ros2 action list`では判別できません。** あれはクライアントしか居ない名前も出すので、
-RVizやパネルを開いているだけで`/follow_waypoints`が一覧に現れます。`info`で
+**`ros2 action list`だけではサーバの有無を判別できません。** クライアントしかない
+アクションも表示されるため、RVizやパネルを開いているだけで`/follow_waypoints`が
+一覧に現れます。`info`で
 `Action servers:`の数を見てください（`ros2 daemon`のキャッシュが古いと同じノードが
 2つに見えることがあるので、数が合わないときは`ros2 daemon stop`のあと10秒ほど待つ）。
 
@@ -164,8 +166,9 @@ RVizやパネルを開いているだけで`/follow_waypoints`が一覧に現れ
 ros2 action info /follow_waypoints   # Action servers: 1 (/vi_planner) が正
 ```
 
-navigationが立っているのに0なら、**`src/value_iteration3`のチェックアウトが古い**のが
-本命です。`vcs import`はversionがブランチ名だと上流へ進めないので、上流を更新しても既にあるクローンは
+navigationが起動しているのに0なら、まず**`src/value_iteration3`のチェックアウトが
+古い**ことを疑います。versionがブランチ名の場合、`vcs import`では上流の変更を取り込めないため、
+上流を更新しても既存のクローンは
 そのまま残ります（[Docker環境](../setup/docker.md#外部ソースと再起動)）。
 `standalone`を知らない`vi_planner`は`compute_path_to_pose`と`follow_path`しか出さず、
 **知らないパラメータを渡されてもエラーにはならない**ので、起動しているように見えます。
@@ -233,9 +236,9 @@ ros2 topic hz /scan_raw
 
 `/scan_mid360_prestamp`だけが流れて`/scan_raw`が止まっている場合は、中継ノードが
 起動していません。中継は他のノードと同じ`Node`（`lib/daifuku_perception/restamp_scan.py`）
-なので、実行ファイルが無ければ**launchごとエラーで止まります**。黙って`/scan_raw`だけが
-欠けることは無いので、まず`ros2 launch`のログを見てください。それでも見当たらなければ
-置き場を確認します。
+なので、実行ファイルが無ければ**launchごとエラーで止まります**。エラーを出さずに
+`/scan_raw`だけが欠けることはないので、まず`ros2 launch`のログを見てください。
+ログで分からなければ、実行ファイルの置き場を確認します。
 
 ```bash
 ls $(ros2 pkg prefix daifuku_perception)/lib/daifuku_perception/
@@ -344,9 +347,9 @@ GUI付き環境では次を確認します。
 
 ## CPU使用率とloadだけがじわじわ上がる
 
-前回の`docker compose exec`で立てたlaunchが残っている可能性があります。tmuxの
-ペインを閉じた・sshが切れた場合、SIGINTが届かないまま**コンテナのPID 1に
-引き取られて走り続けます**。ROSは同じ名前のノードを何個でも立てるので、
+前回の`docker compose exec`で起動したlaunchが残っている可能性があります。tmuxの
+ペインを閉じたりsshが切れたりすると、launchにSIGINTが届かないまま
+**コンテナのPID 1の子プロセスとして実行が続きます**。ROSでは同じ名前のノードを複数起動できるため、
 `ros2 node list`は普段どおりに見え、**エラーも警告も出ません**。
 
 ```bash
@@ -416,8 +419,9 @@ vi_planner: global propagation running for 6.0s (412 tiles done, 27 queued) # 2�
 docker compose logs -f ros2
 ```
 
-**これで見えるのは`compose up`が建てたぶんだけです。** `docker compose exec`から
-`ros2 launch`した場合、出力はそれを叩いたターミナルにしか出ません（コンテナのPID 1は
+**このコマンドで確認できるのは`compose up`が起動した処理のログだけです。**
+`docker compose exec`から`ros2 launch`を実行した場合、出力はそのコマンドを実行した
+ターミナルにしか出ません（コンテナのPID 1は
 `sleep infinity`なので`logs`は空のままです）。閉じてしまったあとは、コンテナ内の
 `$ROS_LOG_DIR`（`/tmp/ros/log`）にあるノードごとのログを読みます。**日付のディレクトリに
 入っているのは`launch.log`だけで、ノードのログはその1つ上に`<ノード名>_<PID>_<epoch>.log`

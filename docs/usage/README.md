@@ -6,7 +6,7 @@
 2. [保存した地図で自律移動する](navigation.md)
 3. [確認コマンドと終了方法を把握する](operations.md)
 
-調整や仕組みを確認する場合:
+操作方法や設定、仕組みを確認するためのページです。
 
 - [操作パネル（rqt）](control-panel.md)
 - [ゲームパッドで操作する](joystick.md)
@@ -26,15 +26,17 @@
 
 ## コマンドの読み替え
 
-各ページはコンテナ内の`ros2 ...`を基本形として記載します。軽量Docker環境のホスト側では先頭に次を付けます。RVizは既定で起動しないため（`use_rviz`の既定は`false`）、追加の指定は要りません。
+各ページでは、コンテナ内で実行する`ros2 ...`を基本形として記載します。
+軽量Docker環境のホスト側から実行するときは、次の形に読み替えます。
+`use_rviz`の既定は`false`でRVizは起動しないため、追加の指定は要りません。
 
 ```bash
 docker compose exec ros2 \
   /ros_entrypoint.sh ros2 ...
 ```
 
-**`docker compose`は必ずリポジトリルートで実行します。** どのComposeファイルを使うかは
-リポジトリルートの`.env`（`COMPOSE_FILE`）が持っているので、別のディレクトリからだと
+**`docker compose`は必ずリポジトリルートで実行します。** 使用するComposeファイルは
+リポジトリルートの`.env`（`COMPOSE_FILE`）で指定するため、別のディレクトリで実行すると
 `no configuration file provided`で止まります。`.env`が無ければ`.env.example`から
 作ってください（[Docker環境](../setup/docker.md#ビルドと起動)）。
 

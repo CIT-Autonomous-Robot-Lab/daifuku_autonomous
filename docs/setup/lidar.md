@@ -1,19 +1,19 @@
 # LiDARとオドメトリ
 
-**LiDARのドライバとEKFを立てるのは機体側の`robot.launch.py`です**（実装は`daifuku_robot`）。
-`docker compose up`で常駐しているので、navigationとmappingの公開launchは
+**LiDARのドライバとEKFを起動するのは機体側の`robot.launch.py`です**（実装は`daifuku_robot`）。
+ドライバとEKFは`docker compose up`で常駐するため、navigationとmappingの公開launchは
 生データ（`/livox/lidar`・`/livox/imu`、`lidar:=2d`なら`/scan_raw`）と`/odom`を
-受け取る側です。手元で単独に立てるときは先に次を通してください。
+受け取ります。手元で機体側のlaunchを単独で起動するときは、先に次を実行してください。
 
 ```bash
 ros2 launch daifuku_bringup robot.launch.py
 ```
 
 内訳は`daifuku_robot`の`lidar_bringup.launch.py`（LiDARドライバと取り付け位置の静的TF）と
-`odom_fusion.launch.py`（車輪＋IMUのEKF）の2つで、どちらも単独でも立てられます。
+`odom_fusion.launch.py`（車輪＋IMUのEKF）の2つで、どちらも単独で起動できます。
 
-**`/scan`を作る段だけは`daifuku_perception`にあります**（`scan_pipeline.launch.py`。
-navigation / mapping が include）。理由は次の節。
+`daifuku_perception`にあるのは`/scan`を生成する処理（`scan_pipeline.launch.py`）だけで、
+navigation / mappingが include します。
 
 `lidar:=2d|mid360`でセンサー構成を切り替えます。既定は本機の構成に合わせて`mid360`
 です。どちらも入力を`/scan_raw`へ集約し、角度フィルタ後の`/scan`をSLAMとNav2へ
@@ -23,10 +23,11 @@ navigation / mapping が include）。理由は次の節。
 `livox_ros_driver2`）は`robot.launch.py`（`docker compose up`で常駐）、
 点群を`/scan`に変える段（仰角フィルタ・`pointcloud_to_laserscan`・`restamp_scan`・
 角度フィルタ）は`daifuku_perception`の`scan_pipeline.launch.py`で、navigationとmappingの
-公開launchが include します。**場所ごとに変わる値（帯と仰角）を持つのは後半だけ**なので、
-常駐している機体は場所を知らずに済みます。**`lidar:=`と`lidar_driver:=`は両方のlaunchが持つので揃える
-こと**（既定は環境変数`LIDAR` / `LIDAR_DRIVER`から来るので、`.env`に1行書けば
-揃います）。食い違うとエラーも警告も出ないまま`/scan`が空になります。
+公開launchが include します。場所ごとに変わる値（帯と仰角）を使うのは`/scan`を生成する
+処理だけなので、機体側の常駐launchには場所を指定する必要がありません。
+**両方のlaunchで`lidar:=`と`lidar_driver:=`を揃えてください。** 既定値は環境変数
+`LIDAR` / `LIDAR_DRIVER`から読み込むので、変更する値を`.env`に1行書けば揃います。
+値が食い違うとエラーも警告も出ないまま`/scan`が空になります。
 
 Mid-360では、仰角フィルタ内で後方の直方体に入る点群を除去します。
 LiDAR原点で前が+x、左が+y、上が+zとして、境界を含む次の範囲を消します。
@@ -65,18 +66,19 @@ IMU（Mid-360）: /livox/imu → imu_throttle（BEST_EFFORT、最大50Hz）
                 → /odom、odom → base_footprint
 ```
 
-IMUだけ間引きが入るのは、rclpyが1通受けるたびに払う代金が重いためです。生の200 Hzを
-`prepare_mid360_imu.py`に直に食わせるとPi 4で1コアの24%を使い、そのうち自前の計算は
+IMUだけを間引くのは、rclpyがメッセージを受信するたびに処理負荷がかかるためです。
+生の200 Hzのデータを`prepare_mid360_imu.py`に直接渡すと、Pi 4で1コアの24%を使い、そのうち自前の計算は
 1.7ポイントしかありません（残りは受信21ポイント・送信2.4ポイント。2026-08-09実測）。
 C++の`imu_throttle`で最大50 Hzに間引き、Python側の受信負荷を抑えます。
 入出力はBEST_EFFORT・深さ1で、古いIMUの再送待ちを避けます。元のスタンプや測定値は変えません。
 EKFは`frequency: 30.0`なので、この入力周期で足ります。
-**この`imu_throttle`が落ちると`/imu/mid360`ごと止まり、EKFは`imu0`が
-一度も来ないまま車輪だけで回ります**（エラーも警告も出ません）。
+**`imu_throttle`が停止すると`/imu/mid360`の配信も止まり、EKFは`imu0`を
+一度も受信しないまま車輪のデータだけで動作します。** エラーも警告も出ません。
 
 **LiDARの帯（仰角と高さ）は場所ごとの`sites/<場所>/overrides.yaml`にあります。** navigationは
 場所のlaunch（`navigation.<場所>.launch.py`）を選べばその値になり、mappingは`overrides:=<場所>`を
-渡します。読むのはnavigation / mappingが include する段なので、**立て直せば反映されます**。
+渡します。設定を読むのはnavigation / mappingが include する処理なので、
+navigation / mappingを起動し直すと反映されます。
 
 `elevation_filter:=false`にすると仰角フィルタは立たず、`/livox/lidar`が
 `pointcloud_to_laserscan`へ直接入ります（relayは挟みません）。
@@ -84,9 +86,9 @@ EKFは`frequency: 30.0`なので、この入力周期で足ります。
 ### 仰角フィルタ（勾配のある場所向け）
 
 `pointcloud_to_laserscan`の`min_height`は接地面からの**固定の高さ**で切るため、
-勾配のある床を落とせません。相対傾斜αの床は`min_height / tan α`の先で必ず帯に入り、
-地図にない壁として立ちます。下限を上げれば遠ざけられますが、その高さ未満の障害物が
-costmapから消え、近くはセンサーの垂直FOVから外れて死角になります。
+勾配のある床を除外できません。相対傾斜αの床は`min_height / tan α`の先で必ず高さ帯に入り、
+地図にない壁として検出されます。下限を上げればその壁が現れる距離を延ばせますが、
+下限より低い障害物はcostmapから消え、近距離はセンサーの垂直FOVから外れて死角になります。
 
 `elevation_filter.py`はセンサー原点からの**仰角**で切ります。切り出しの下限が距離に
 比例する（`base_footprint`で見ると`lidar_z + 距離 × tan(min_elevation_deg)`）ので、
@@ -104,10 +106,10 @@ costmapから消え、近くはセンサーの垂直FOVから外れて死角に�
 `min_elevation_deg`より急な勾配には効きません（高さで切るより早く入ってきます）ので、
 実機で偽の壁が出る距離dを測り、`α = atan(1.0/d)`より上に設定してください。
 
-**角度を0度より上げたときは、`pointcloud_to_laserscan`の`max_height`と`range_max`が
-それと組になります。** 実効下限は距離とともに上がるので、`max_height`をそれより下に
-置くと帯が潰れ、`range_max`を伸ばしても**エラーも警告も出ないまま**その手前で何も
-入らなくなります（5度なら70m先の実効下限は6.40m）。
+角度を0度より上げるときは、`pointcloud_to_laserscan`の`max_height`と`range_max`も
+あわせて調整します。実効下限は距離とともに上がります。実効下限が`max_height`を超えると
+高さ帯に入る点がなくなるため、`range_max`を伸ばしても、その距離より先の点はエラーや
+警告なしに除外されます（5度なら70m先の実効下限は6.40m）。
 
 **19Fと津田沼の設定では下限が0度なので、この組は効いていません。**
 0度は搭載高の水平面そのもの＝断片の
@@ -210,8 +212,8 @@ base_footprint`と`/odom`の所有者はEKFで、EKFが車輪の並進速度とM
 `false`にすると2D LiDAR構成と同様に、車輪ノードが`/odom`と`odom -> base_footprint`を
 自分で配信する形に戻ります。
 
-**この引数は`robot.launch.py`ひとつに閉じています。** 同じlaunchがドライバと
-EKF（`odom_fusion.launch.py`）の両方を立てるので、**片方だけ切り替わる状態は作れません**。
+この引数を指定するのは`robot.launch.py`だけです。同じlaunchがドライバと
+EKF（`odom_fusion.launch.py`）の両方を起動するため、**片方だけを切り替えることはできません**。
 `true`のときだけドライバの`odom`を`/wheel/odom`へremapし、TF配信を止めます（自前実装は
 `publish_tf: false`、公式実装は`publish_tf`を持たないのでノードの`/tf`を
 `/wheel/tf_unused`へ捨てます）。
@@ -269,14 +271,16 @@ prepare_mid360_imu: gyro bias = [+0.000112, -0.000305, +0.013960] rad/s
 
 ## スキャンフィルタを変更する
 
-恒久的に除外角度を変える場合は`src/daifuku_config/perception/scan_filter.yaml`の`angle_min`と`angle_max`をラジアンで編集します。別ファイルを使う場合（**渡す先は`navigation`か`mapping`**。角度フィルタはそちらが立てます）:
+恒久的に除外角度を変える場合は`src/daifuku_config/perception/scan_filter.yaml`の
+`angle_min`と`angle_max`をラジアンで編集します。別ファイルを使う場合は、角度フィルタを
+起動する**`navigation`か`mapping`**に渡します。
 
 ```bash
 ros2 launch daifuku_bringup navigation.19f.launch.py \
   scan_filter_params_file:=/path/to/scan_filter.yaml
 ```
 
-一時的に無効化する場合:
+一時的に無効化する場合は、次のように指定します。
 
 ```bash
 ros2 launch daifuku_bringup navigation.19f.launch.py scan_filter_enabled:=false

@@ -17,7 +17,7 @@ cd ~/daifuku_autonomous   # リポジトリを置いた場所
 docker compose up -d
 ```
 
-続いてセッションを作り、3つの窓に割り当てます。
+続いてtmuxセッションを作り、SLAM、遠隔操作、状態確認用の3つの窓を開きます。
 
 ```bash
 cd ~/daifuku_autonomous
@@ -46,8 +46,8 @@ tmux attach -t mapping
 TELEOP_LINEAR_SPEED=0.1 bash tools/control.sh teleop keyboard
 ```
 
-走り終えたら`check`の窓で地図を保存します。**保存先は`src/`側**です（コンテナが
-マウントしているので、そのままホストに残ります）。
+走り終えたら`check`の窓で地図を保存します。**保存先は`src/`側**です。
+コンテナがマウントしているため、地図はそのままホストに残ります。
 
 ```bash
 docker compose exec ros2 \
@@ -65,10 +65,10 @@ tmux kill-session -t mapping
 
 Mid-360のIMU融合（`use_mid360_imu`）は既定の`true`のまま使っています。`/odom`と
 `odom -> base_footprint`を出すのはEKFで、`raspicat`サービスの本体ドライバは
-`/wheel/odom`を出すだけです。**切り替えはリポジトリルートの`.env`の`USE_MID360_IMU`で**
-行ってください（読むのは`raspicat`サービス1つだけです。変えたら
-`docker compose up -d`）。**ドライバとEKFは同じlaunchが立てるので、片方だけ
-切り替わる状態は作れません**
+`/wheel/odom`を出すだけです。切り替えるには、リポジトリルートの`.env`で
+`USE_MID360_IMU`を変更してから`docker compose up -d`を実行してください。
+この値を読むのは`raspicat`サービス1つだけです。ドライバとEKFは同じlaunchが起動するため、
+**片方だけを切り替えることはできません**
 （[LiDARとオドメトリ](../setup/lidar.md#imuと車輪オドメトリ)）。
 
 **起動時は機体を静止させておいてください。** Mid-360のジャイロの電源投入時バイアス
@@ -84,8 +84,6 @@ Mid-360の搭載高さ（接地面から275mm、2026-08-03実測）なので、�
 
 ネイティブ環境では[コマンドの読み替え](README.md#コマンドの読み替え)に従って前置きの
 `docker compose`部分を外します。地図の様子を見るなら`use_rviz:=true`を足してください。
-
-以降の節では、各手順の内容と選べる引数を説明します。
 
 ## 1. 機体側ドライバを起動する
 
@@ -132,24 +130,25 @@ Mid-360でも2D LiDARでもこちらは変わりません（構成の切り替�
 立てると`/scan`のpublisherが2つになります。**navigationとmappingは同時に立てません。**
 地図の様子をその場で見るなら`use_rviz:=true`を足します（既定は`false`）。
 
-SLAM Toolboxの値を差し替えるなら、`slam_params_file:=`でファイルごと渡すほかに、
-`overrides:=`で一部のキーだけを重ねられます（`slam_toolbox:`の節を書きます。
-`overrides`の既定は`none`なので、場所の調整を使うときは`overrides:=<場所>`を渡してください。
-**LiDARの帯もそれで一緒に変わります**）。書きかたは
+SLAM Toolboxの設定は`slam_params_file:=`でファイルごと差し替えるか、`overrides:=`で
+一部のキーだけを上書きできます。一部だけを上書きする場合は`slam_toolbox:`の節に書きます。
+`overrides`の既定は`none`なので、場所ごとの調整を使うときは`overrides:=<場所>`を
+渡してください。LiDARの帯もその場所の設定に変わります。書きかたは
 [設定](configuration.md)の「上書き（overrides）の行き先」にあります。
 
-**ただし、走らせたまま直さないでください。** `mapping.launch.py`も`config_sentinel`を
-1つ立てていて、`src/daifuku_config/`の`mapping/`か`perception/`の値（重ねた`overrides`の該当部分を含む）が書き変わると**このlaunchごと終了します**。
-`navigation`と違って地図作成は途中経過に価値があるのに、上げ直す人は居らず、SLAM Toolboxは
-終了時に保存しないので、**そこまで走った分が消えます**。長丁場のときは見張りを黙らせて
-おくのが安全です。
+**地図作成中は設定を変更しないでください。** `mapping.launch.py`も`config_sentinel`を
+1つ起動するため、`src/daifuku_config/`の`mapping/`か`perception/`の値（重ねた`overrides`の
+該当部分を含む）が変わると、launchごと終了します。`navigation`と違って地図作成には
+途中経過があり、自動では再起動せず、SLAM Toolboxも終了時に保存しないため、
+**それまでに作った地図が失われます**。長時間の地図作成では、設定が変わっても終了しない
+設定を使うほうが安全です。
 
 ```bash
 ros2 launch daifuku_bringup mapping.launch.py use_sim_time:=false config_watch:=warn
 ```
 
-`warn`は変化をログに出すだけ、`off`は見張りごと立てません。値を反映するには、どちらでも
-地図を保存してから立て直してください（[日常操作](operations.md#走らせたまま設定を直したとき)）。
+`warn`は変更をログに出すだけで、`off`は監視を起動しません。どちらの場合も、値を反映するには
+地図を保存してから起動し直してください（[日常操作](operations.md#走らせたまま設定を直したとき)）。
 
 軽量Docker環境:
 
@@ -226,10 +225,10 @@ VIの`unknown_as_obstacle`もコストマップの`track_unknown_space`も、未
 ファイル名は揃っていなくて構いませんが、**書き忘れると起動時にエラーで止まります**
 （既定の地図へは落としません）。
 
-**新しい名前で保存したときと`sites/`に場所を足したときは、一度ビルドを通して
-ください**（`docker compose up -d`。`install/`のsymlinkはビルド時にしか張られないので、
-足しただけでは`map:=`にも`overrides:=`の一覧にも出てきません）。既にある
-名前へ上書きしたときは要りません。詳細は[設定](configuration.md)と
+**新しい名前で地図を保存したときや`sites/`に場所を追加したときは、`docker compose up -d`で
+一度ビルドしてください。** `install/`のsymlinkはビルド時にしか作られないため、
+追加しただけでは`map:=`にも`overrides:=`の一覧にも出てきません。
+既にある名前へ上書きしたときはビルド不要です。詳細は[設定](configuration.md)と
 `src/daifuku_config/README.md`を参照してください。
 
 保存が終わったらモーター電源を切ります。

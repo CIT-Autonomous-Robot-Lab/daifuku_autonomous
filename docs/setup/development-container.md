@@ -17,9 +17,10 @@ Raspberry Pi本体のOS、GPIOカーネルドライバ、モータードライ�
 
 ## tools/の構成
 
-`tools/windows/`はWindowsホスト（PowerShell、Podman Hyper-V）、`tools/linux/`は
-Linux/WSLホスト（bash）で実行します。`tools/build-workspace.sh`だけはコンテナ内で
-動くビルドスクリプトで、イメージへ`build-autonomous`として組み込まれます。
+`tools/windows/`のスクリプトはWindowsホスト（PowerShell、Podman Hyper-V）で、
+`tools/linux/`のスクリプトはLinux/WSLホスト（bash）で実行します。
+`tools/build-workspace.sh`だけはコンテナ内で動くビルドスクリプトで、イメージに
+`build-autonomous`として組み込まれます。
 
 | スクリプト | 用途 | 管理者権限 |
 |---|---|---|
@@ -99,7 +100,7 @@ bash docker/dev/tools/linux/up.sh
 ssh ubuntu@192.168.1.50
 ```
 
-終了後にネットワーク設定も戻す場合:
+終了後にネットワーク設定も戻す場合は、次を実行します。
 
 ```bash
 bash docker/dev/tools/linux/network.sh down "$RASPICAT_ETHERNET_IF"
@@ -140,7 +141,7 @@ ssh ubuntu@192.168.1.50
 ### Docker Desktop / WSL2
 
 Docker Desktopでhost networkingを有効にしてください。WSL2から使う場合は、Windows
-11 22H2以降のmirrored networkingも推奨します。`%UserProfile%\.wslconfig`の例:
+11 22H2以降のmirrored networkingも推奨します。次は`%UserProfile%\.wslconfig`の設定例です。
 
 ```ini
 [wsl2]
@@ -154,7 +155,7 @@ firewall=true
 [ROS 2ネットワーク](network.md#wsl2から直接つなぐ)のbridgedを
 使ってください。
 
-WSL2シェルから起動する場合:
+WSL2シェルから起動する場合は、次を実行します。
 
 ```bash
 bash docker/dev/tools/linux/up.sh
@@ -196,7 +197,8 @@ Raspberry Pi Catのパッケージもこのワークスペースでビルドし�
 `build`、`install`、`log`はホストのリポジトリ直下に保存されます。
 依存を追加するときは`shell.nix`を編集し、イメージを作り直してください。
 
-実機と同じ`ROS_DOMAIN_ID=90`、Fast DDSのUDPv4通信が既定です。実機との通信確認:
+既定では実機と同じ`ROS_DOMAIN_ID=90`とFast DDSのUDPv4通信を使います。
+実機との通信は次のコマンドで確認できます。
 
 ```bash
 ros2 topic echo --once /odom
@@ -228,7 +230,7 @@ docker compose -f docker/dev/compose.yaml up -d
 ```
 
 操作パネル（[`daifuku_rqt`](../../src/daifuku_rqt/README.md)）も同じ形で起動します。
-`build-autonomous`を一度通してから実行してください（新規パッケージなので初回はビルドが要る）。
+新規パッケージなので、初回は`build-autonomous`でビルドしてから実行してください。
 
 ```powershell
 .\docker\dev\tools\windows\rqt.ps1
@@ -241,9 +243,9 @@ docker compose -f docker/dev/compose.yaml up -d
 .\docker\dev\tools\windows\rqt.ps1 -NoStandalone
 ```
 
-`-Plugin`はプラグインIDとクラス名への**部分一致**（大文字小文字を無視）で照合されるので、
-既定のパッケージ名`daifuku_rqt`で一意に決まります。合わないときはrqtが起動せずに終了します
-（理由は`/tmp/rqt.log`）。候補はコンテナ内の`rqt --list-plugins`で確認できます。
+`-Plugin`の値はプラグインIDとクラス名に部分一致するかで照合します。大文字と小文字は区別せず、
+既定のパッケージ名`daifuku_rqt`でプラグインが一意に決まります。一致しないときはrqtが
+起動せずに終了します。理由は`/tmp/rqt.log`、候補はコンテナ内の`rqt --list-plugins`で確認できます。
 
 起動ログは次のコマンドで確認できます。
 
@@ -275,34 +277,34 @@ Windows側でDDSを起動せず、固定IP`192.168.1.50`へSSHして`ros2`を実
 固定アドレスへ直接SSHするため、Windows側でのDDS探索は行いません。BatchModeで接続
 するので、公開鍵によるSSHログインを設定しておいてください。
 
-自律移動をRViz付きで起動する例:
+次は自律移動をRViz付きで起動する例です。
 
 ```bash
 ros2 launch daifuku_bringup navigation.19f.launch.py \
   use_rviz:=true
 ```
 
-`use_rviz`の既定は`false`なので、表示するここでは明示します。モーター電源は、この
-起動確認だけでは有効にしません。
+`use_rviz`の既定は`false`なので、RVizを表示するこの例では明示します。この起動確認だけでは
+モーター電源を有効にしません。
 
-**navigationのlaunchはセンサーのドライバを立てません。** ドライバの引数（`lidar_z`、
-`publish_lidar_tf`、`mid360_config`）は機体側（`robot.launch.py`）にあり、実機では`raspicat`
-サービスとして常駐しています。**点群を`/scan`に変える段だけは
-navigation / mappingが立てます**（`daifuku_perception`の`scan_pipeline.launch.py`）ので、
-この環境でその段だけを試すなら次でも立てられます。
+**navigationのlaunchはセンサーのドライバを起動しません。** ドライバの引数（`lidar_z`、
+`publish_lidar_tf`、`mid360_config`）は機体側の`robot.launch.py`にあります。実機では
+ドライバが`raspicat`サービスとして常駐します。navigation / mappingが起動するのは、
+点群を`/scan`に変換する処理（`daifuku_perception`の`scan_pipeline.launch.py`）だけです。
+この環境で変換だけを試すなら、次のコマンドでも起動できます。
 
 ```bash
 ros2 launch daifuku_perception scan_pipeline.launch.py
 ```
 
-`/scan_raw`が来ないときは、まず`/livox/lidar`が届いているか見てください。この環境は
-PC側なので、Mid-360を繋いでもいないしバッグも再生していないなら、空なのが正常です。
+`/scan_raw`が来ないときはまず`/livox/lidar`が届いているか見てください。この環境は
+PC側なので、Mid-360を接続しておらず、バッグも再生していないときは空で正常です。
 
 `/livox/lidar`は来ているのに`/scan_raw`だけが無いなら、スタンプ打ち直しを疑います。
 中継は他のノードと同じ`Node`（`lib/daifuku_perception/restamp_scan.py`）です。実行ファイルが
 無ければlaunchごとエラーで止まるので、`build-autonomous`を一度も通していない場合や
-古い`install/`ボリュームが残っている場合でも、**黙って`/scan_raw`だけが欠けることは
-ありません**。まず`ros2 launch`のログを見てください。
+古い`install/`ボリュームが残っている場合でも、エラーを出さずに`/scan_raw`だけが欠けることは
+ありません。まず`ros2 launch`のログを見てください。
 
 ```bash
 ls $(ros2 pkg prefix daifuku_perception)/lib/daifuku_perception/
@@ -319,18 +321,18 @@ gdb --args install/emcl2/lib/emcl2/emcl2_node \
   --ros-args --params-file src/daifuku_config/localization/emcl2.yaml
 ```
 
-キーボード操作の例:
+次はキーボードで操作する例です。
 
 ```bash
 ros2 launch raspicat_bringup teleop.launch.py teleop:=key
 ```
 
 手動指令の宛先は`/cmd_vel_teleop`です。上流のteleopがどこへ出すかは未確認なので、
-使用前にトピックを確認してください。手動側の優先度が高く、最後の手動指令から
-0.5秒で自律側へ譲ります。手動終了後の自律走行の再開を防ぐにはゴールを取り消します
+使用前にトピックを確認してください。手動指令が優先され、最後の手動指令から
+0.5秒で自律側に切り替わります。手動操作を終えた後に自律走行を再開させないには、ゴールを取り消します
 （[日常操作](../usage/operations.md#controlshで操作する)）。
 
-GUIが表示されない場合:
+GUIが表示されない場合の確認項目です。
 
 - WSLg: WSLシェルの`DISPLAY`と`WAYLAND_DISPLAY`が設定されているか確認
 - Windows X Server: `windows/up.ps1`はVcXsrv Display `:400`を使用し、

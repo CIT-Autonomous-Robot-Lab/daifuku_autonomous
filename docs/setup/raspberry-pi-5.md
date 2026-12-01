@@ -13,14 +13,14 @@ BCM2711 のレジスタを `0xfe000000` 基点で `ioremap()` して、GPIO・PW
 マネージャの 3 ブロックを直接読み書きします（`src/drivers/rtmouse_gpio.c` の
 `gpio_map()`）。Pi 5 は BCM2712 + **RP1** サウスブリッジで、40 ピンヘッダの
 GPIO / PWM / SPI / I2C はすべて PCIe の先の RP1 側にあります。この物理アドレスには
-何もないので、`insmod` が通っても書き込みが効きません。
+何もないので、`insmod` が成功しても、そのアドレスへの書き込みは反映されません。
 
 上流に Pi 5 対応はありません（最新コミット 2025-10-03 時点で `rtmouse.h` の
 `#define RASPBERRYPI` は 1 / 2 / 4 のみ。Issue にも PR にも RP1 の話題なし）。
 
-壊れているのは直書きしている GPIO と PWM だけで、SPI と I2C はカーネルの
+動かないのはレジスタに直接書き込む GPIO と PWM だけで、SPI と I2C はカーネルの
 サブシステム API 経由なのでそのまま使えます。そこで、カーネルモジュールを移植する
-代わりに、**モータ経路だけをユーザ空間から叩く ROS 2 ノード**を用意しました。
+代わりに、**モータ経路だけをユーザ空間から制御する ROS 2 ノード**を用意しました。
 
 ## 何が置き換わるか
 
@@ -32,10 +32,10 @@ GPIO / PWM / SPI / I2C はすべて PCIe の先の RP1 側にあります。こ�
 | ROS ノード | `raspimouse`（raspimouse2） | `raspicat_driver`（同名パッケージ） |
 | Pi 5 で | 動かない | これを使う |
 
-上に見せる契約は公式実装を**含みます**。`cmd_vel` を購読し、`odom` と
-`odom -> base_footprint` TF を出し、`motor_power` サービスを持つ lifecycle ノードなので、
-Nav2・EKF・emcl2 の設定は一切変わりません（足してあるのは `/motor_power_state` 1 つ
-だけで、購読する側は無くても動くように書いてあります）。
+自前実装は公式実装と同じモータ制御のインターフェースを備えています。`cmd_vel` を
+購読し、`odom` と `odom -> base_footprint` TF を配信し、`motor_power` サービスを持つ
+lifecycle ノードなので、Nav2・EKF・emcl2 の設定は一切変わりません。
+追加したのは `/motor_power_state` 1 つだけで、購読する側は無くても動くように書いてあります。
 
 LED・ブザー・スイッチも同じ型で出します（`/leds`・`/buzzer`・`/switches`）。**測距
 センサだけは用意しません**（基板の SPI 側 AD にぶら下がっていて、このワークスペースの
@@ -62,7 +62,7 @@ PWM チャネルに載せ替えられます（手順と理由は
 - `publish_tf` パラメータがあります。EKF に `odom -> base_footprint` を出させる構成
   （`use_mid360_imu:=true`）では `false` になります（TF は区間ごとに所有者を 1 つだけに
   する）。渡すのは `robot.launch.py` なので、手で書き換える必要はありません。
-  公式実装にはこのキーが無いので、あちらは launch がノードの `/tf` を捨て先へ remap
+  公式実装にはこのキーが無いため、launch がノードの `/tf` を未使用のトピックへ remap
   します。
 
 ## rtmouse の固着は起きない
@@ -73,14 +73,14 @@ PWM チャネルに載せ替えられます（手順と理由は
 
 このノードでは同じことが起きません。ユーザ空間の `ioctl` はエラーを返して戻って
 くるだけで、カウンタの読み出しは専用のコールバックグループで走ります。連続
-`counter_error_limit` 回失敗すると `cmd_vel` の積分に落ち、`counter_retry_period`
+`counter_error_limit` 回失敗すると `cmd_vel` の積分に切り替え、`counter_retry_period`
 ごとに再試行して、応答が戻れば自動でエンコーダに復帰します。I2C が詰まっている
-あいだも `cmd_vel` → モータの経路は生きています。
+あいだも `cmd_vel` からモータへの制御は続きます。
 
 **ただし無害ではありません。** カウンタの読み出しは `odom` の発行と同じコール
 バックの中にあるので、I2C が 1 回タイムアウトするとその周期の `odom` と
 `odom -> base_footprint` TF が**バスのタイムアウト（実装により 1 秒前後）だけ遅れ
-ます**。`counter_error_limit: 5` なら退避に落ちるまで最大 5 回。
+ます**。`counter_error_limit: 5` なら、`cmd_vel` の積分に切り替わるまで最大 5 回遅れます。
 `controller_server` の `transform_tolerance` は 1.0 なので、ここは余裕がありません。
 実機で I2C エラーが出るようなら `counter_error_limit` を 1〜2 に下げてください。
 
@@ -132,13 +132,13 @@ dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4
 両方で同じ。noble の `linux-raspi` は 6.8 系しか無く、`linux-firmware-raspi` も
 `12-0ubuntu1.1` が最新で上げようがない）。
 
-そこで自前のオーバレイ `daifuku-pwm-clk` で親を名指しします
+そこで自前のオーバレイ `daifuku-pwm-clk` で親クロックを明示します
 （[`tools/image/overlays/daifuku-pwm-clk.dts`](../../tools/image/overlays/daifuku-pwm-clk.dts)）。
 `.dtbo` も `config.txt` の `dtoverlay=` 行も `provision.sh` が入れるので、**効き始めるのは
 プロビジョニング後の再起動から**です（udev ルールと同じ）。`dtc` が開発ホストにあるとは
 限らずコンパイルは機体でしかできないため、`create_image.py` は行を書きません（先に
-書くと、初回起動のあいだだけ実体の無いオーバレイを指すことになる）。当たっていれば
-`clk_pwm0` が `xosc` の下に 50 MHz でぶら下がります:
+書くと、初回起動のあいだだけ実体の無いオーバレイを指すことになる）。適用されていれば
+`clk_pwm0` は `xosc` の子になり、レートは 50 MHz になります。
 
 ```bash
 sudo grep clk_pwm0 /sys/kernel/debug/clk/clk_summary   # xosc の下でレート≠0 か
@@ -152,8 +152,8 @@ sudo cat /sys/kernel/debug/clk/clk_pwm0/clk_possible_parents
 ことになるので `xosc` にしてあります。同じ理由で `clk_audio_in` / `clk_audio_out` も
 孤児のままです（音声を使うなら同じ手が要る）。
 
-オーバレイを書き換えるときは、`config.txt` に足す前に机上で合成を検算できます
-（壊れた `.dtbo` を積んだまま再起動すると SSH で戻れません）:
+オーバレイを書き換えるときは、`config.txt` に足す前に合成結果を確認できます。
+壊れた `.dtbo` を指定したまま再起動すると SSH で接続できなくなります。
 
 ```bash
 dtmerge /boot/firmware/bcm2712-rpi-5-b.dtb /tmp/a.dtb \
@@ -162,8 +162,8 @@ dtmerge /tmp/a.dtb /tmp/b.dtb /boot/firmware/overlays/daifuku-pwm-clk.dtbo
 dtc -I dtb -O dts /tmp/b.dtb 2>/dev/null | grep -A16 'pwm@98000 {'
 ```
 
-再起動せずに試すこともできます（`sudo dtoverlay daifuku-pwm-clk` で当ててから
-`rpi-pwm` を bind し直すと `of_clk_set_defaults()` が走り直す）:
+再起動せずに試すこともできます。`sudo dtoverlay daifuku-pwm-clk` で適用してから
+`rpi-pwm` を bind し直すと、`of_clk_set_defaults()` が再実行されます。
 
 ```bash
 sudo dtoverlay daifuku-pwm-clk
@@ -239,7 +239,8 @@ docker compose exec ros2 /ros_entrypoint.sh ros2 launch daifuku_bringup \
 
 `vulkaninfo`でV3DのハードウェアGPUが表示されることを確認します。
 llvmpipe/lavapipeはCPUによるソフトウェア実装なのでGPU利用の確認にはなりません。
-EMCL3DはGPUが無い場合やVulkan未ビルドの場合にエラーになり、CPUへ黙って退避しません。
+GPUが無い場合やVulkan対応でビルドしていない場合、EMCL3Dはエラーを出し、
+CPUには自動で切り替わりません。
 GPU利用を含むPi 5実機での性能・走行は別途確認が必要です。
 
 同じGPU対応バイナリでCPUへ切り替える場合は、起動時に明示します。
@@ -305,7 +306,8 @@ Raspberry Pi Cat の HAT を載せ、**車輪を浮かせた状態でモータ�
 **この 2 つは浮かせたままでは詰められません** — 床に降ろして、エンコーダから独立した
 物差し（壁か巻尺）で測ること。
 
-同定と権限まわりは確認済み（どれも黙って失敗するので、ノードを立てる前に見ること）:
+機器の同定と権限については、次を確認済みです。いずれも失敗に気づきにくいため、
+ノードを起動する前に確認してください。
 
 | 項目 | 実測 |
 | --- | --- |
@@ -318,7 +320,7 @@ Raspberry Pi Cat の HAT を載せ、**車輪を浮かせた状態でモータ�
 | I2C | パルスカウンタ 0x10 / 0x11 が応答する。62.5 kHz は RP1 の DesignWare コントローラでも効いていて、142 秒の連続読み出しで `pulses counters failed` は 0 件 |
 | 片輪駆動 | 右だけを回すあいだ左のカウンタは**厳密に 0**（`period` も初期値のまま）。チャネルと方向線が左右で独立していることの確認になる |
 
-未確認（接地させてから）:
+次の項目は未確認です。車輪を接地させてから確認します。
 
 | 項目 | 見かた | 直す場所 |
 | --- | --- | --- |

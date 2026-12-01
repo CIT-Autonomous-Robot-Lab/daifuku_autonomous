@@ -15,20 +15,21 @@ TF                ─── odom → base_footprint → センサーフレーム
 
 上の図は`use_mid360_imu:=false`のときの構成です。**既定は`true`**で、そのときは車輪入力が
 `/wheel/odom`に変わり、EKFが最終的な`/odom`と`odom -> base_footprint`を生成します。
-**車輪側の付け替えもEKFの起動も`robot.launch.py`ひとつの仕事**なので、引数1つで
-両方が同時に切り替わります。既定値は環境変数`USE_MID360_IMU`（`.env`の1行）から
-取ります。詳細は[LiDARとオドメトリ](../setup/lidar.md#imuと車輪オドメトリ)。
+車輪オドメトリの配信先の変更とEKFの起動は、どちらも`robot.launch.py`が行うため、
+引数1つで同時に切り替わります。既定値は`.env`に1行で指定する環境変数`USE_MID360_IMU`
+から読み込みます。詳細は[LiDARとオドメトリ](../setup/lidar.md#imuと車輪オドメトリ)にあります。
 
-**センサーを立てるのは機体側の`robot.launch.py`だけです。** 駆動ドライバ、LiDARドライバ、
-EKFは`daifuku_robot`の実装で、`docker compose up`で常駐します。navigationとmappingの
-公開launchは生データを`/scan`へ変える段（`daifuku_perception`）を持ち、`/odom`を読みます。
-**この配置のおかげで、navigationを立て直してもLiDARの初期化待ちは入らず、
-EKFが再起動して`/odom`が原点へ飛ぶこともありません。**
+センサーのドライバを起動するのは機体側の`robot.launch.py`だけです。駆動ドライバ、
+LiDARドライバ、EKFは`daifuku_robot`の実装で、`docker compose up`で常駐します。
+navigationとmappingの公開launchは、生データを`/scan`に変換する処理
+（`daifuku_perception`）を起動し、`/odom`を読みます。
+navigationを起動し直しても、LiDARの初期化を待つ必要はなく、EKFの再起動で
+`/odom`が原点へ戻ることもありません。
 
-速度指令は`twist_mux`が優先度で1本に束ねます（`robot.launch.py`の
+`twist_mux`は優先度に従って中継する速度指令を1本選びます（`robot.launch.py`の
 `twist_mux:=true`が既定）。自律側は`/cmd_vel`（優先度10）、遠隔操作は
-`/cmd_vel_teleop`（100）で、勝っている側が出しているあいだだけ`/cmd_vel_mux`へ
-中継されます。**遠隔操作が優先され、最後の手動指令から0.5秒で自律側へ譲ります。**
+`/cmd_vel_teleop`（100）です。選ばれた側が指令を出しているあいだだけ`/cmd_vel_mux`へ
+中継します。**遠隔操作が優先され、最後の手動指令から0.5秒で自律側に切り替わります。**
 手動終了後の自律走行の再開を防ぐにはゴールを取り消します。**優先度は非常停止ではありません**
 （止めるのはモーター電源）。
 配線と設定は[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md#駆動と停止の理由)。
@@ -40,8 +41,8 @@ Mid-360は時刻同期がないためスタンプが実時計からずれてい�
 
 ## 自前パッケージの分担
 
-機能ごとにパッケージを分け、人が立てる公開の合成は`daifuku_bringup`に集めます。
-機能パッケージどうしは公開入口として互いを使いません。設定の実体と合成規則は
+機能ごとにパッケージを分け、利用者が実行する公開launchは`daifuku_bringup`に集めます。
+機能パッケージどうしは互いを公開launchとして使いません。設定ファイルとその合成規則は
 `daifuku_config`にあり、どの機能パッケージもそこへ依存します。
 
 | パッケージ | 持つもの |
@@ -69,9 +70,10 @@ Mid-360は時刻同期がないためスタンプが実時計からずれてい�
 
 ### config_sentinel
 
-`config_sentinel`は、自分のlaunchが起動時に読んだ設定が書き変わっていないかを見張ります。
-**top-levelのlaunchがちょうど1つずつ**立て、`include`される側では立てません。
-見張る範囲は次のとおりです。
+`config_sentinel`は、起動元のlaunchが起動時に読んだ設定に変更がないかを監視します。
+それぞれのtop-levelのlaunchが`config_sentinel`をちょうど1つ起動します。
+`include`される側では起動しません。
+監視する設定は次のとおりです。
 
 | launch | 見張る設定 |
 | --- | --- |
@@ -79,10 +81,10 @@ Mid-360は時刻同期がないためスタンプが実時計からずれてい�
 | `navigation.<場所>.launch.py` | その場所の navigation・localization・perception の設定と、使用中プロファイルが明示したファイル |
 | `mapping.launch.py` | `mapping/`と`perception/`（重ねた`overrides`の該当部分を含む） |
 
-**中身を正規化してから指紋を取るので、コメントや並び順を直しただけでは反応しません。**
+設定の内容を正規化してから指紋を取るため、コメントや並び順の変更だけでは反応しません。
 固定された場所の設定が変わると、設定どおり機体の静止を待ってからlaunchを終了します。
 `site`ファイルの書き換えのような、走っている場所と関係しない選択では終了しません。
-落ちたあと誰が上げ直すかは[日常操作](operations.md#設定変更を反映する)。
+終了後に何が再起動するかは[日常操作](operations.md#設定変更を反映する)に記載しています。
 
 ### Pythonノード
 
@@ -110,7 +112,7 @@ teleopと自律走行を切り替えます（[ゲームパッドで操作する]
 `/dev/gpiochip*`、パルスカウンタを`/dev/i2c-1`から、いずれもユーザ空間で直接扱います。
 rtmouseカーネルモジュールは使いません。
 
-ROSに見える契約は`driver:=raspimouse`（公式実装）と同じです。相対名`cmd_vel`を購読し
+ROS側のインターフェースは`driver:=raspimouse`（公式実装）と同じです。相対名`cmd_vel`を購読し
 （`twist_mux:=true`なら`/cmd_vel_mux`へremapされる）、
 `/odom`と`odom -> base_footprint` TFを配信し、`motor_power`サービスを持つlifecycleノード
 なので、Nav2・EKF・EMCL2の設定は変わりません。LED（`/leds`）、ブザー（`/buzzer`）、
@@ -191,7 +193,7 @@ navigation / mapping / `scan_pipeline`のlaunchが`scan.py`の1つの表から
 `navigate_through_poses`は提供しません。複数点の巡回は`follow_waypoints`へ渡します。
 
 静的地図からゴールごとに価値関数を解き、追従中は`/scan`のペナルティを機体周辺の
-窓へ反映します。`global_sweep`は変化した範囲を広域へ伝播します。投げ直しの上限は
+窓へ反映します。`global_sweep`は変化した範囲を広域へ伝播します。ゴールを送り直す回数の上限は
 `goal_retry_limit`で、待機中も止まったままスキャンを取り込んで場を更新します。
 設定と広域地図の注意点は[自律移動](navigation.md#経路計画と追従)を参照してください。
 

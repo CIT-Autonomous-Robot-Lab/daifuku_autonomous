@@ -48,7 +48,7 @@ SSHで機体につないで作業する場合は、tmuxの中でlaunchを起動�
 sudo apt install -y tmux
 ```
 
-セッションの操作:
+セッションの操作には次のコマンドを使います。
 
 ```bash
 tmux new-session -s nav      # 新しいセッションを作る
@@ -107,7 +107,7 @@ bash tools/control.sh help
 | `JOYSTICK_ID` | `0` | joyデバイスID |
 | `JOYSTICK_CONFIG` | `xbox` | `teleop_twist_joy`の設定名 |
 
-たとえば遠隔操作の速度を落とす場合:
+たとえば、遠隔操作の速度を落とすには次のように実行します。
 
 ```bash
 TELEOP_LINEAR_SPEED=0.1 bash tools/control.sh teleop keyboard
@@ -118,8 +118,8 @@ TELEOP_LINEAR_SPEED=0.1 bash tools/control.sh teleop keyboard
 
 同じことは**ゲームパッドのBACKを2秒長押しする**操作でもできます
 （[ゲームパッドで操作する](joystick.md#backでモータ電源を切る)）。端末に戻れない場所で
-止めたいときはそちら。標準の自前実装（`driver:=original`）は電源の実状態を
-`/motor_power_state`へ出すので、`control.sh`と混ぜても`joy_teleop`が追随します。
+止めたいときはゲームパッドを使います。標準の自前実装（`driver:=original`）は電源の実状態を
+`/motor_power_state`へ出すので、`control.sh`で切り替えても`joy_teleop`に反映されます。
 **公式実装（`driver:=raspimouse`）はこれを出さない**ので、そのときだけ`joy_teleop`は
 自分が投げた要求を数えることになり、外から変えると入/切が1回ぶんずれます。
 
@@ -153,9 +153,10 @@ Rust だけを後段へ飛ばすと、それに依存する launch の `package.
 読み替えます。イメージの変更は`docker/dev/tools/linux/up.sh`または
 `docker/dev/tools/windows/up.ps1`で再ビルドし、コンテナを作り直します。
 
-aptパッケージを足したときにイメージを焼き直すのは、`rosdep`をイメージのビルド時にしか
-回さないからです（`build-workspace.sh`が`up`のたびに`rosdep`を回すと、ネットワークが要る
-うえにaptの状態が毎回変わり、この切り分け自体が崩れます）。最後の行のコマンドは次のとおりです。
+aptパッケージを追加したらイメージを再ビルドします。`rosdep`を実行するのは
+イメージのビルド時だけです。`build-workspace.sh`が`up`のたびに`rosdep`を実行すると、
+ネットワークが必要になるうえにaptの状態が毎回変わり、イメージとワークスペースを
+分けてビルドする前提が崩れます。表の最後の行に当たる場合は、次を実行します。
 
 ```bash
 docker compose down
@@ -172,9 +173,9 @@ Livox はタグ、その他はコミットハッシュで固定しています�
 `src/` 側で直接チェックアウトを合わせます
 （[Docker環境](../setup/docker.md#外部ソースと再起動)に詳しくあります）。
 
-1行目が効くのは既にあるファイルを直したときだけです。launchやconfigでも、ファイルを
-新しく足したときは`docker compose up`が要ります。`install/`のsymlinkはビルド時に
-張られるためです。
+表の1行目のように再起動だけで反映できるのは、既存ファイルを編集した場合です。
+launchやconfigでも、新しいファイルを追加したときは`docker compose up`が要ります。
+`install/`のsymlinkはビルド時に張られるためです。
 
 `workspace-build` と開発用の `build-autonomous` は差分ビルドだけをします。
 古い生成物は自動では消しません。次の変更をしたときは、`build/` と `install/` を
@@ -200,14 +201,14 @@ docker compose up -d
 
 ### 走らせたまま設定を直したとき
 
-top-levelのlaunchはそれぞれ`config_sentinel`を1つ立てていて、**自分が起動時に読んだ
-設定が書き変わると、まずログに出したうえで自分のlaunchを終了します。** 落ちたあと誰が
-上げ直すかは、そのlaunchを誰が立てたかで変わります。
+top-levelのlaunchはそれぞれ`config_sentinel`を1つ起動します。**起動時に読んだ
+設定が変わると、`config_sentinel`は変更をログに出してから、そのlaunchを終了します。**
+自動で再起動するかどうかは、launchの起動方法によって異なります。
 
 - **機体**（`raspicat`サービス）は`restart: unless-stopped`なので、そのまま新しい設定で
   上がり直します。上の表の`src/daifuku_config/robot/`の行がこれです
-- **navigationとmappingは人が立てたものなので、上げ直す人が居ません。** 終わったまま
-  です。とくにmappingでは、**そこまで作った地図が消えます**（SLAM Toolboxは終了時に
+- **navigationとmappingは手動で起動しているため、自動では再起動しません。**
+  とくにmappingでは、**そこまで作った地図が消えます**（SLAM Toolboxは終了時に
   保存しません）
 
 見張る範囲はlaunchごとに決まっています。
@@ -222,9 +223,9 @@ top-levelのlaunchはそれぞれ`config_sentinel`を1つ立てていて、**自
 固定された場所の設定が変われば、設定どおり静止を待ってから終了します。
 `src/daifuku_config/site`の書き換えのような、走っている場所と関係しない選択では終了しません。
 
-落とさせたくないときは、そのlaunchへ`config_watch:=warn`（言うだけ）か`off`（見張りごと
-立てない）を渡します。長丁場の地図作成のように、途中で落ちる代償が大きいときはこちらを
-使ってください。
+設定が変わってもlaunchを終了させたくないときは、そのlaunchへ`config_watch:=warn`
+（ログに記録するだけ）か`off`（監視を起動しない）を渡します。長時間の地図作成など、
+途中で終了すると影響が大きいときはこれらを使ってください。
 
 ```bash
 ros2 launch daifuku_bringup mapping.launch.py config_watch:=warn

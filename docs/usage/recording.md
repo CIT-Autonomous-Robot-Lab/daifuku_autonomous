@@ -3,8 +3,8 @@
 自律走行が破綻したとき、その場で`ros2 topic echo`を並べても間に合いません。走行中の
 トピックを`ros2 bag`に録っておき、あとから別の環境で再生して突き合わせます。
 
-この機体では落とし穴が4つあります。**点群を録らない**、**隠しトピックを明示する**、
-**bagの置き場**、**再生時のQoSと`--clock`**。順に説明します。
+この機体で注意する点は4つです。記録時は点群を除き、隠しトピックを明示します。
+bagの保存先と、再生時のQoSと`--clock`も確認します。
 
 ## 何を録るか
 
@@ -12,7 +12,7 @@
 Piの空き（1.5GB程度）を数分で埋めます。SDへの書き込みはビルドでも律速になっている
 ので、記録そのものが走行を乱します。
 
-**代わりに`/scan`を録ります。** `emcl2`も`vi_planner`も食っているのは`/scan`のほうなので、
+**代わりに`/scan`を録ります。** `emcl2`と`vi_planner`はどちらも`/scan`を使うため、
 自己位置と経路の破綻は点群が無くても追えます。
 
 | トピック | 何が分かる |
@@ -29,9 +29,9 @@ Piの空き（1.5GB程度）を数分で埋めます。SDへの書き込みは�
 | `*/_action/status` | ゴールがABORTEDになった経緯。**ここにしか出ない** |
 | `/diagnostics` | ノードの自己申告 |
 
-構成によって居るトピックが変わります。standaloneのVIでは
-`bt_navigator`もcostmapも立たないので、**Nav2前提の一覧をそのまま書くと、その分は
-黙って何も録れません**。録る前に実際の一覧を見てください。
+配信されるトピックは構成によって異なります。standaloneのVIでは
+`bt_navigator`もcostmapも起動しません。**Nav2を前提とした一覧をそのまま指定すると、
+これらのトピックは何も通知されずに記録から外れます**。録る前に実際の一覧を見てください。
 
 ```bash
 bash tools/enter-shell.sh   # コンテナへ入る
@@ -84,9 +84,10 @@ docker compose exec ros2 /ros_entrypoint.sh \
 
 ### 破綻した瞬間だけ残す
 
-`--snapshot-mode`を付けると、記録は`--max-cache-size`のバッファに溜まるだけになり、
-サービスを叩いた時点で溜まっているぶんだけがディスクへ落ちます。長く走らせても
-SDを食わないので、空きが乏しいときはこちら。**バッファを超えた古いぶんは捨てられます。**
+`--snapshot-mode`を付けると、記録は`--max-cache-size`で指定したバッファにだけ溜まります。
+サービスを呼び出した時点でバッファにある記録だけをディスクに書き込むため、
+長く走らせてもSDカードの空き容量を使い続けません。空きが少ないときに使えます。
+**バッファに収まらない古い記録は捨てられます。**
 
 ```bash
 ros2 bag record --snapshot-mode -o /tmp/bags/snap --include-hidden-topics \
@@ -113,10 +114,11 @@ QoSが噛み合っておらず、そのbagからはTFツリーも地図も組み
 
 ## 再生する
 
-**実機の隣で流さないでください。** `raspicat`サービスは`restart: unless-stopped`で常に
-`/tf`・`/odom`・`/scan`を出しています。同じドメインへbagを流すと`odom→base_footprint`が
-二重配信になり、TFの区間ごとに所有者を1つにするという約束が破れて
-**自己位置だけが静かに壊れます**。想定している流れは
+**実機が動作しているドメインで再生しないでください。** `raspicat`サービスは
+`restart: unless-stopped`で常に`/tf`・`/odom`・`/scan`を配信しています。同じドメインで
+bagを再生すると、`odom→base_footprint`が二重配信になります。TFの各区間は
+配信元を1つにする必要があり、二重配信になると**気づかないうちに自己位置の推定だけが
+おかしくなります**。想定している流れは
 [`docker/dev/README.md`](../../docker/dev/README.md)にあるとおり「Piで録って開発環境で再生」です。
 Piで再生するなら先に`docker compose stop raspicat`するか、`ROS_DOMAIN_ID`を分けてください。
 
@@ -162,9 +164,9 @@ ros2 bag play run1 -r 0.2 --start-offset 120 \
 ros2 bag play run1 -p --clock ...                    # 一時停止で始める
 ```
 
-`/rosout`を通しで読んで時刻を掴み、`--start-offset`でそこへ飛び、`/tf`と`/cmd_vel*`と
-action statusを突き合わせる、という順が早く済みます。一時停止と1メッセージ送りは
-サービスからも叩けます。
+まず`/rosout`を通しで読んで問題が起きた時刻を特定し、`--start-offset`でその時刻から
+再生して`/tf`、`/cmd_vel*`、action statusを突き合わせると早く調べられます。
+一時停止と1メッセージ送りはサービスからも実行できます。
 
 ```bash
 ros2 service call /rosbag2_player/toggle_paused rosbag2_interfaces/srv/TogglePaused

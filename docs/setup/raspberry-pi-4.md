@@ -6,9 +6,10 @@
 
 ## 本体ドライバを選ぶ
 
-**Pi 4 だけが 2 つから選べます**（Pi 5 では自前実装しかありません。
-[Raspberry Pi 5 で動かす](raspberry-pi-5.md)）。リポジトリの標準はどちらの機種でも
-自前実装で、`.env` の `COMPOSE_FILE` もそちらを指しています。
+**自前実装と公式実装の両方から選べるのは Pi 4 だけです。**
+[Raspberry Pi 5 で動かす](raspberry-pi-5.md) 場合は自前実装しか使えません。
+リポジトリの標準はどちらの機種でも自前実装で、`.env` の `COMPOSE_FILE` も自前実装を
+指定しています。
 
 | | 自前実装（標準） | 公式実装 |
 | --- | --- | --- |
@@ -23,12 +24,12 @@
 | `.env` の `COMPOSE_FILE` | `compose.original.yaml`（既定） | `compose.rt.yaml`（書き換えが要る） |
 
 **`driver:=` という引数そのものの既定値は `raspimouse` です。** Docker では compose が
-`driver:=` を明示して渡すのでこの既定は表に出ませんが、`robot.launch.py` を
-手で叩くときだけは効きます（rtmouse の無い機体では configure で落ちます）。
+`driver:=` を明示して渡すので、この既定値が使われるのは `robot.launch.py` を
+手動で実行するときだけです（rtmouse の無い機体では configure で失敗します）。
 
-**同時には動かせません。** rtmouse は GPIO と PWM のレジスタを `ioremap()` して直接
-書くので、カーネルの pinctrl からは何も見えず、衝突は検出されません。両方が
-GPIO 16/6/5 を持てば、モータ電源が入ったまま車輪が逆に回り得ます。自前ドライバは
+**2 つのドライバは同時に動かせません。** rtmouse は GPIO と PWM のレジスタを
+`ioremap()` して直接書き込むので、カーネルの pinctrl は競合を検出できません。両方が
+GPIO 16/6/5 を使うと、モータ電源が入ったまま車輪が逆に回り得ます。自前ドライバは
 rtmouse が載っていると configure を拒否します（`/proc/modules` と `/dev/rtmotor*` を
 見る）。
 
@@ -53,13 +54,13 @@ rtmouse が載っていると configure を拒否します（`/proc/modules` と
 
 `compose.common.yaml` の `raspicat` サービスは `/dev` をまるごとマウントし、
 `device_cgroup_rules: c *:* rwm` を付けています。キャラクタデバイスについては
-ほぼ privileged 相当で、狭めたくなる形ですが、**狭めると静かに壊れます**。
+ほぼ privileged 相当ですが、**アクセスを制限すると不具合に気づきにくくなります**。
 
 rtmouse は out-of-tree モジュールで、キャラクタデバイスのメジャー番号を `insmod` の
 たびに動的に取ります（実測 497〜506）。`devices:` での名指しやメジャー固定の
-`device_cgroup_rules` は、モジュールの再読込やリブートで古い番号を焼き付けたまま
-モータとエンコーダを掴めなくなります。`use_pulse_counters: true` のときは、それが
-「`odom` がまったく動かない」という別のバグの顔をして出ます。
+`device_cgroup_rules` では、モジュールの再読込やリブート後も設定に古い番号が残り、
+モータとエンコーダにアクセスできなくなります。`use_pulse_counters: true` のときは、
+この不具合が「`odom` がまったく動かない」という別の症状として現れます。
 
 狭めるなら rtmouse 側でメジャー番号を固定し、ここに列挙する必要があります。
 自前実装が使う `/dev/gpiochip*` と `/dev/i2c-*` はメジャー番号が固定なので、この
@@ -74,11 +75,11 @@ rtmouse は out-of-tree モジュールで、キャラクタデバイスのメ�
 
 一度 I2C がタイムアウトするとドライバの mutex が握られたままになり、以後
 `/dev/rtcounter_*` を読む者は全員 D 状態に永久固着します。`raspimouse` は単一
-スレッドなのでノードごと沈黙し（`/odom` も TF も lifecycle 応答も停止）、
-**SIGKILL でも殺せず復旧はリブートだけ**です。`cat /dev/rtcounter_l0` を試すのも
-同じで、確認のつもりで打つと機体ごと道連れになります。
+スレッドなので、ノードの `/odom`、TF、lifecycle 応答はすべて止まります。
+**SIGKILL でも終了できず、復旧できるのはリブートしたときだけです。** 確認のために
+`cat /dev/rtcounter_l0` を実行しても同じ状態になり、機体のリブートが必要になります。
 
-運用に効く帰結が 2 つあります。天秤と経緯は
+パルスカウンタを使わない設定には、運用上の影響が 2 つあります。この設定を選んだ理由と経緯は
 [`src/daifuku_config/README.md`](../../src/daifuku_config/README.md) にあります。
 
 - **モータ OFF の dry-run が成立しません。** `odom` は指令値の積分なので、モータ
@@ -173,7 +174,7 @@ docker compose up -d
 ここを書き換える必要があります**（`provision.sh` は `--model pi4` かつ rtmouse ありの
 ときだけ `compose.rt.yaml` を指す `.env` を自動で作ります）。取り違えると
 `raspicat_driver` が rtmouse を見つけて configure を拒否します。初回はワークスペース
-全体を建てるので 1〜2 時間かかります。
+全体をビルドするので 1〜2 時間かかります。
 
 ### 3. 確認する
 
@@ -225,7 +226,8 @@ dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4
 `/sys/class/pwm` 配下・`/dev/gpiochip*`・`/dev/i2c-*` の所有者を 1000:1000 にします
 （コンテナは `user: "1000:1000"` で走り、補助グループを引き継がないため）。
 
-既に rtmouse 入りで運用している機体を移す場合は、SD を焼き直さずに次でも足ります。
+既に rtmouse 入りで運用している機体を自前ドライバへ切り替える場合は、SD カードに
+イメージを書き直さなくても、次の手順で切り替えられます。
 
 ```bash
 sudo rmmod rtmouse
@@ -261,7 +263,7 @@ ros2 service call /motor_power std_srvs/srv/SetBool '{data: true}'
 
 ### 実機で確かめること
 
-Pi 4 でも Pi 5 でも走らせた実績はまだありません。見る順に:
+Pi 4 でも Pi 5 でも走らせた実績はまだありません。次の順に確認します。
 
 | 項目 | 見かた | 直す場所 |
 | --- | --- | --- |
