@@ -2,9 +2,9 @@
 
 ## 主なファイル
 
-**設定の実体は`src/daifuku_config/`（パッケージ名は`daifuku_config`）に
-全部あります。** 1段目のディレクトリ（`robot/`・`perception/`・`localization/`・
-`mapping/`・`navigation/`）は、その値を読む機能パッケージで分けたものです。
+設定はすべて`src/daifuku_config/`（パッケージ名は`daifuku_config`）にあります。
+1段目のディレクトリ（`robot/`・`perception/`・`localization/`・`mapping/`・
+`navigation/`）は、その値を読む機能パッケージごとに分けています。
 場所ごとの値は`sites/<場所>/`に置きます。下の表の「パッケージ」列は、その値を読む
 機能パッケージのことで、ファイルの置き場ではありません。
 
@@ -35,7 +35,7 @@
 | `src/daifuku_config/perception/mid360_elevation.yaml` | `daifuku_perception` | 3D点群の仰角フィルタ（勾配のある床を落とす） |
 
 `src/daifuku_config/`の分け方と合成順序、それぞれの値の由来は
-`src/daifuku_config/README.md`に（全パッケージ分まとめて）あります。
+全パッケージ分を`src/daifuku_config/README.md`にまとめています。
 
 ## navigationの公開launch
 
@@ -52,7 +52,7 @@ ros2 launch daifuku_bringup navigation.tsukuba2026.launch.py
 `src/daifuku_config/site`では変えられません。`daifuku_navigation`の`navigation.launch.py`は
 これらが使う部品で、単体では公開の完全な構成になりません。
 
-主な起動引数:
+主な起動引数は次のとおりです。
 
 | 引数 | 既定値 | 説明 |
 |---|---|---|
@@ -91,15 +91,16 @@ ros2 launch daifuku_bringup mapping.launch.py overrides:=<場所>
 
 `overrides`の既定は`none`です。場所ごとの調整（LiDARの帯やSLAMの値）を使うときだけ
 `overrides:=<場所>`で`sites/<場所>/overrides.yaml`を重ねます。引数は`slam_params_file`、`rviz_config`、`use_sim_time`、`use_rviz`、`namespace`、
-`overrides`、`extra_params_file`、`config_watch`に加えて、**`/scan`を作る段の引数**
+`overrides`、`extra_params_file`、`config_watch`に加えて、`/scan`を生成する処理の引数
 （`lidar`、`lidar_driver`、`elevation_filter`、`scan_filter_enabled`、各設定ファイル）
-です。センサーの**ドライバ**は`robot.launch.py`が立てますが、点群を`/scan`に
-変える段（`daifuku_perception`の`scan_pipeline.launch.py`）はこの launch が include します。
-だから**`overrides:=<場所>`を渡せばLiDARの帯もその場所のものになります**。`lidar:=`と`lidar_driver:=`は**機体側と揃えること**（既定は
-どちらも環境変数`LIDAR` / `LIDAR_DRIVER`から来るので、`.env`に1行書けば揃います）。
+です。センサーのドライバは`robot.launch.py`が起動し、点群を`/scan`に変換する
+`daifuku_perception`の`scan_pipeline.launch.py`はmappingのlaunchが include します。
+そのため、`overrides:=<場所>`を渡せばLiDARの帯もその場所の設定になります。
+**`lidar:=`と`lidar_driver:=`は機体側と揃えてください。** どちらのlaunchも環境変数
+`LIDAR` / `LIDAR_DRIVER`から既定値を読み込むので、変更する値を`.env`に1行書けば揃います。
 
 `config_watch`の既定は`shutdown`で、**SLAM中に`src/daifuku_config/`の`mapping/`か`perception/`を直すと
-このlaunchごと終了します**。上げ直す人は居ないので、そこまで作った地図は消えます
+このlaunchごと終了します**。自動では再起動しないため、そこまで作った地図は消えます
 （[地図作成](mapping.md#2-slamを起動する)）。
 
 ```bash
@@ -108,12 +109,12 @@ ros2 launch daifuku_bringup mapping.launch.py --show-args
 
 ## robot.launch.py
 
-**機体を丸ごと起動します**——本体ドライバ、URDF、`twist_mux`、ゲームパッド、
-**LiDARドライバ**（`lidar_bringup.launch.py`）、**EKF**（`odom_fusion.launch.py`）。
+機体側の構成をまとめて起動します。本体ドライバ、URDF、`twist_mux`、ゲームパッド、
+LiDARドライバ（`lidar_bringup.launch.py`）、EKF（`odom_fusion.launch.py`）が対象です。
 実装は`daifuku_robot`にあり、`daifuku_bringup`の`robot.launch.py`がそれを公開します。
 点群を`/scan`に変える段はnavigation / mapping側です。
-`docker/raspberrypi/`環境では`raspicat`サービスがこれを立てるため、通常は直接
-叩きません。変更の反映は[日常操作](operations.md#設定変更を反映する)を参照してください。
+`docker/raspberrypi/`環境では`raspicat`サービスが`robot.launch.py`を起動するため、
+通常は手動で実行しません。変更の反映は[日常操作](operations.md#設定変更を反映する)を参照してください。
 
 navigationとmappingの公開launchは`/scan`を作る段の引数を持ちます。
 
@@ -141,7 +142,7 @@ navigationとmappingの公開launchは`/scan`を作る段の引数を持ちま�
 | `config_watch` | `shutdown` | 起動後に`src/daifuku_config/robot/`が書き変わったときどうするか（場所の設定は見ない）。`shutdown`（既定）は**このlaunchを終了する**が、`raspicat`サービスは`restart: unless-stopped`なので新しい設定で上がり直す。`warn`は言うだけ、`off`は見張りごと立てない |
 
 どちらのドライバも、相対名`cmd_vel`を購読し`/odom`と`odom -> base_footprint` TFを配信する
-lifecycleノードという同じ契約です（`twist_mux:=true`なら購読先が`/cmd_vel_mux`へ
+lifecycleノードです（`twist_mux:=true`なら購読先が`/cmd_vel_mux`へ
 remapされます）。切り替えの前提と確認手順は
 [Raspberry Pi 4](../setup/raspberry-pi-4.md)と[Raspberry Pi 5](../setup/raspberry-pi-5.md)を
 参照してください。
@@ -206,10 +207,10 @@ daifuku_mapping:
 節はそもそも読まれません。** 上書きできないのは`src/daifuku_config/robot/sensors/MID360_config.json`
 だけで、これはROSのパラメータファイルではないためです。
 
-間違えると起動時にエラーで止まります。**パッケージ名**が`KNOWN_PACKAGES`に無いとき
-（どのlaunchからも読まれない部分木になるため）と、**ノード名**がそのパッケージの
+起動時にエラーで止まるのは、**パッケージ名**が`KNOWN_PACKAGES`に無いとき
+（どのlaunchからも読まれない節になるため）と、**ノード名**がそのパッケージの
 どの設定ファイルにも無いときの2通りです。
-何がどこへ重なったかは起動ログの`params:`の行に出ます。
+どの設定をどのファイルに重ねたかは、起動ログの`params:`の行に出ます。
 
 ```
 [INFO] [launch.user]: params: emcl2_params_file: .../emcl2.yaml -> /tmp/emcl2_params_file_xxxx.yaml (+ overrides:19f -> emcl2)

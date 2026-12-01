@@ -14,14 +14,14 @@ Raspberry Pi CatとナビゲーションPCを同じROS 2ネットワークへ接
 
 Raspberry Pi 4 / 5のSDカードを一から用意する場合は、[`tools/image/`](../../tools/image/README.md)の
 `create_image.py`でOSイメージの書き込みと初期設定をまとめて行えます。Docker、rtmouseカーネル
-モジュール、DDS向けのカーネルパラメータなど、コンテナの外に置くしかないものは、ここで
-まとめて設定します。
+モジュール、DDS向けのカーネルパラメータなど、コンテナの外でしか設定できない項目は、
+このときにまとめて設定します。
 
 機種ごとの手順と注意点は次にまとめています。本体ドライバは自前実装
 （[`src/raspicat_driver`](../../src/raspicat_driver/README.md)、`driver:=original`）と
 公式実装（rtmouse + `raspimouse`、`driver:=raspimouse`）から選べます。**標準は自前実装**で、
-`.env`の雛形である`.env.example`の`COMPOSE_FILE`もそちらを指しています。Pi 5ではrtmouseが
-動かないので選択肢がありません。
+`.env`の雛形である`.env.example`の`COMPOSE_FILE`も自前実装を指定しています。
+Pi 5ではrtmouseが動かないため、自前実装のみ使えます。
 
 - [Raspberry Pi 5で動かす](raspberry-pi-5.md)（自前実装のみ）
 - [Raspberry Pi 4で動かす](raspberry-pi-4.md)（どちらも選べる。公式実装にするなら`.env`を書き換える）
@@ -67,7 +67,8 @@ ros2 topic hz /odom
 ros2 run tf2_ros tf2_echo odom base_footprint
 ```
 
-Mid-360 + IMU構成では`/wheel/odom`と`/odom`の両方が`raspicat`サービス側から出ます
-（ドライバが前者、同じlaunchが立てるEKFが後者）。`/odom`のpublisherは1つが正です。
+Mid-360 + IMU構成では`/wheel/odom`と`/odom`の両方が`raspicat`サービス側から出ます。
+ドライバが`/wheel/odom`を配信し、同じlaunchが起動するEKFが`/odom`を配信します。
+`/odom`のpublisherは1つであることを確認します。
 
 準備ができたら[利用ガイド](../usage/README.md)へ進んでください。

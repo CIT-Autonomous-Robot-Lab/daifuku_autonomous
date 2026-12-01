@@ -1,6 +1,7 @@
 # ROS 2ネットワーク
 
-Raspberry Pi Catとナビゲーション環境はDDSで直接通信します。コンテナまたはPCから機体へIP到達できることに加え、DDSの探索通信が通る必要があります。
+Raspberry Pi Catとナビゲーション環境はDDSで直接通信します。コンテナまたはPCから
+機体のIPアドレスに到達できることに加え、DDSの探索通信が通る必要があります。
 
 ## 共通設定
 
@@ -42,14 +43,14 @@ export FASTRTPS_DEFAULT_PROFILES_FILE=/path/to/daifuku_autonomous/docker/raspber
 
 このプロファイルは2つの実測問題に対処しています。
 
-- **UDPインターフェースの限定**: 限定しないと、各参加者はwlan0側（別セグメント）の
+- UDPインターフェースを限定しないと、各参加者はwlan0側（別セグメント）の
   ロケータまで広告します。相手から到達できないロケータへ送信し続けるぶん
-  UDPバッファが逼迫し、高負荷時にはノードが現れたり消えたりしました。whitelistでは、
+  UDPバッファが逼迫し、高負荷時にはノードが現れたり消えたりしました。whitelistでは
   ループバックとロボットLANのアドレスだけを広告します。
-- **同一ホスト通信のSHM化**: ナビゲーションスタック、LiDARパイプライン、機体
+- 同一ホスト内の通信にSHMを使います。ナビゲーションスタック、LiDARパイプライン、機体
   ドライバで約20個の参加者をUDPのみで動かすと、購読者ごとの`sendmsg`でカーネルが
   飽和し（Pi 4でsys 57%、load 24）、TFのタイムスタンプが20秒以上遅れてゴールが
-  中断しました。同一ホスト内はSHMへ切り替えています。
+  中断したためです。
 
 そのため、次の3点が前提になります。
 
@@ -74,7 +75,8 @@ DDSマルチキャスト探索が成立しない場合があります。ライ�
 ネイティブUbuntuのDocker Engine、またはmirrored networkingのWSL2内で直接動かす
 Docker Engineを推奨します。Docker Desktop環境でも、rosbagを再生してのデバッグはできます。
 
-WSL2からGUI付き開発コンテナを使う場合は、Windows 11 22H2以降のmirrored networkingを推奨します。`%UserProfile%\.wslconfig`の例:
+WSL2からGUI付き開発コンテナを使う場合は、Windows 11 22H2以降のmirrored networkingを
+推奨します。次は`%UserProfile%\.wslconfig`の設定例です。
 
 ```ini
 [wsl2]
@@ -109,7 +111,7 @@ bash docker/dev/tools/linux/up.sh
 ```
 
 Linux側はNetworkManagerプロファイル`raspicat-docker-dev`を作り、
-`192.168.1.1/24`を設定します。終了後に戻す場合:
+`192.168.1.1/24`を設定します。終了後にネットワーク設定を戻すには、次を実行します。
 
 ```bash
 bash docker/dev/tools/linux/network.sh down "$RASPICAT_ETHERNET_IF"
@@ -138,10 +140,11 @@ Windows用スクリプトは既存のICS共有を解除し、旧`OpenDHCPServer`
 
 WSL2の中でROS 2ノード（RVizなど）を動かして機体のトピックを見る場合、既定のNATでは
 接続できません。WSLの`eth0`は`172.31.x.x`で、Windowsホストが`192.168.1.1/24`を持つため
-**pingとsshはSNATで通ります**。しかしDDSの参加者は自分のロケータとして`172.31.x.x`を
-広告しますが、機体のeth0には既定経路が無いので返せません（ホストの`.1`はWSLと
-Windows側のためのゲートウェイで、機体はそちらを向いていません）。`ROS_STATIC_PEERS`や初期
-ピアを両側に書いても解決しません。**エラーは出ず、トピックだけが見えない**形になります。
+**pingとsshはSNATで通ります**。一方、DDSの参加者は自分のロケータとして`172.31.x.x`を
+広告します。機体のeth0には既定経路がないため、そのロケータに応答を返せません。
+ホストの`.1`はWSLとWindows側のためのゲートウェイで、機体はこのゲートウェイを使いません。
+`ROS_STATIC_PEERS`や初期ピアを両側に書いても解決しません。
+**エラーは出ず、トピックだけが見えない**形になります。
 
 [上記](#docker-desktop)のmirrored networkingが使えればそれで解決しますが、ホストに
 よっては失敗します。**失敗するとNATではなく`None`にフォールバックする**ため、NICが
@@ -177,7 +180,7 @@ ip route replace default via 192.168.1.1 dev eth0
 ```
 
 機体側の`fastdds_udp_whitelist.xml`はループバックとロボットLANのロケータだけを広告
-するため、WSLがこのセグメントにいる構成と噛み合います。mirroredの場合はWi-FiやVPNの
+するため、WSLがこのセグメントにいる構成に合います。mirroredの場合はWi-FiやVPNの
 ロケータまで広告することになります。
 
 注意点が3つあります。
@@ -186,9 +189,9 @@ ip route replace default via 192.168.1.1 dev eth0
   bridgedのWSLは無通信になり、**症状はDNSの失敗**（`Temporary failure in name
   resolution`）として出ます。逆に挿さっているあいだは、次節のとおりホストが中継する
   ので戻す必要はありません。切り替えは`docker/dev/tools/windows/wsl-net.ps1`で、
-  `Bridged` / `Nat` / `Status`（既定）を取ります。`.wslconfig`の3行を出し入れして
-  `wsl --shutdown`まで行うので、**NATのまま機体につなぐとDDSだけが黙って通らなく
-  なる**点だけ注意してください。
+  `Bridged` / `Nat` / `Status`（既定）を指定します。このスクリプトは`.wslconfig`の
+  3行を追加または削除し、`wsl --shutdown`まで実行します。**NATのまま機体につなぐと
+  エラーが出ないままDDSだけが通らなくなる**点に注意してください。
 - **`.wslconfig`は全ディストロ共通**です。適用には`wsl --shutdown`が必要で、
   `wsl --terminate <distro>`ではVMが動き続けるため`networkingMode`は変わりません
   （`[boot] command`の再実行には使えます）。
@@ -198,10 +201,10 @@ ip route replace default via 192.168.1.1 dev eth0
 
 ### bridgedのまま外に出る
 
-このセグメントには本物のゲートウェイが無いので、素のbridgedではWSLから外部ネット
-ワークへ出られません（aptやgitのたびにNATへ戻す、という運用になります）。**Windows
-ホストをこのセグメントのゲートウェイに仕立てると、戻さずに済みます。** 管理者権限の
-PowerShellで3つ、いずれも再起動後も残ります。
+このセグメントには外部ネットワークへ接続するゲートウェイが無いため、bridgedのままでは
+WSLから外部ネットワークに接続できず、aptやgitを使うたびにNATに戻すことになります。
+**Windowsホストをこのセグメントのゲートウェイに設定すると、NATに戻さずに済みます。**
+管理者権限のPowerShellで次の3つを実行します。いずれの設定も再起動後に残ります。
 
 ```powershell
 Set-NetIPInterface -InterfaceAlias 'vEthernet (RasPiCat External)' -AddressFamily IPv4 -Forwarding Enabled
@@ -212,7 +215,7 @@ New-NetNat -Name RobotLanNAT -InternalIPInterfaceAddressPrefix 192.168.1.0/24
 `Wi-Fi`は外向きのインタフェース名に読み替えます。WSL側は上のスクリプトが既定経路を
 `192.168.1.1`へ向けます。ロボットLAN内の通信はNATを通らないので、DDSには影響しません。
 
-**DNSは別に塞ぐ必要があります。** bridgedではWSLが`/mnt/wsl/resolv.conf`を生成しない
+**DNSは別途設定が必要です。** bridgedではWSLが`/mnt/wsl/resolv.conf`を生成しない
 ため`/etc/resolv.conf`がリンク切れのままになり、**`ping 8.8.8.8`は通るのに名前解決だけが
 落ちます**（`curl: (6) Could not resolve host`）。`/etc/wsl.conf`に
 `[network] generateResolvConf=false`を足し、`/etc/resolv.conf`を実ファイルで置きます。
@@ -226,10 +229,10 @@ nameserver 1.1.1.1
 nameserver 8.8.8.8
 ```
 
-つながったら、RVizは`tools/rviz.sh`（引数なしで`navigation.rviz`、`mapping`で地図作成用）
-で立てます。機体側のスタックはPiのDockerが持っているので、WSLで建てるのはRVizの
-パネルプラグイン（`daifuku_waypoint_manager`）1つだけです——初回だけ2分ほどかかり、
-`~/.cache/daifuku_rviz_ws`に入ります（`ROS_DOMAIN_ID`は未設定なら90）。
+つながったら、`tools/rviz.sh`でRVizを起動します（引数なしで`navigation.rviz`、
+`mapping`で地図作成用）。機体側のスタックはPiのDockerで動くため、WSLでビルドするのは
+RVizのパネルプラグイン（`daifuku_waypoint_manager`）1つだけです。ビルドは初回だけ
+2分ほどかかり、生成物は`~/.cache/daifuku_rviz_ws`に入ります（`ROS_DOMAIN_ID`は未設定なら90）。
 
 ## 接続を確認する
 
@@ -239,7 +242,7 @@ ros2 node list
 ros2 topic echo /odom --once
 ```
 
-Docker環境では:
+Docker環境では次を実行します。
 
 ```bash
 docker compose exec ros2 \

@@ -1,8 +1,8 @@
 # 操作パネル（rqt）
 
 PC 側の rqt に、ゴール送信・ドライバ操作・teleop・CPU 表示をまとめたパネルを出します。
-実装は [`src/daifuku_rqt/`](../../src/daifuku_rqt/README.md)、CPU を集める側は
-`daifuku_bringup` の `system_monitor` です。
+パネルの実装は [`src/daifuku_rqt/`](../../src/daifuku_rqt/README.md) にあります。
+CPU の使用状況は `daifuku_bringup` の `system_monitor` が収集します。
 
 ```
 Pi (ros2 コンテナ)                                PC (dev コンテナ / ネイティブ)
@@ -26,7 +26,7 @@ colcon build --symlink-install --packages-select daifuku_rqt
 source install/setup.bash
 ```
 
-Pi 側は `system_monitor` が新しいファイルなので、一度だけワークスペースのビルドを通します。
+Pi 側では `system_monitor` が新しいファイルなので、ワークスペースを一度だけビルドします。
 イメージの再作成は要りません（実行時のソースは `src/` のマウントから来ます）。
 
 ```bash
@@ -50,8 +50,8 @@ Windows + Podman の dev コンテナからは、X サーバ（VcXsrv）の起�
 .\docker\dev\tools\windows\rqt.ps1
 ```
 
-`rqt` を素で開いて **Plugins > Raspicat > Raspicat Control Panel** から足しても同じです。
-そちらだと他のプラグインと並べて perspective に保存できます。CPU の推移をグラフで見たい
+`rqt` を単体で開き、**Plugins > Raspicat > Raspicat Control Panel** から追加することもできます。
+この方法なら、他のプラグインと並べて perspective に保存できます。CPU の推移をグラフで見たい
 ときは `rqt_plot` で `/system_monitor/cpu_percent` を開いてください
 （`rqt_plot` は描画バックエンドに `python3-pyqtgraph` か `python3-matplotlib` が要ります）。
 
@@ -69,7 +69,7 @@ Windows + Podman の dev コンテナからは、X サーバ（VcXsrv）の起�
 足してください（compose の変更なので再起動だけで済みます）。全体の CPU・loadavg・温度の
 ほうは `/proc/stat` が名前空間化されないため、コンテナの中から読んでもホストの値です。
 
-**ゴール** — `navigate_to_pose` へ x / y / yaw を投げます。`map` フレーム基準です。
+**ゴール**: `map` フレームを基準とする x / y / yaw を `navigate_to_pose` へ送ります。
 中断はアクションのキャンセルで、パネルが `/cmd_vel` に割り込むわけではありません。
 
 **ドライバ** — ノード名（`raspicat_driver` / `raspimouse`）を選び、configure / activate /
@@ -94,9 +94,9 @@ teleop 100** で、**手動側が勝ちます**。最後の手動指令から `t
 
 ## 停止の設計と、残る危険
 
-仲裁は**「出している間だけ勝つ」もので、非常停止ではありません。**
-`twist_mux` は勝っている入力を 1 対 1 で中継するだけで、途切れてもゼロを出しません。
-止めるのはドライバの仕事のままです。自前実装（`driver:=original`）の
+**速度指令の仲裁は非常停止ではありません。** `twist_mux` は、優先された入力が
+指令を出している間だけその指令を 1 対 1 で中継し、指令が途切れてもゼロを出しません。
+モータを止めるのはドライバです。自前実装（`driver:=original`）の
 `src/daifuku_config/robot/robot/raspicat_driver.yaml` は `cmd_vel_timeout` = **60 秒**なので、指令が
 途切れてからモータが止まるまで 1 分あります。公式実装（`driver:=raspimouse`）は
 このキーを持たず、途切れたときに止まるかどうかは**未確認**です。いずれにせよ teleop の
@@ -112,8 +112,8 @@ teleop 100** で、**手動側が勝ちます**。最後の手動指令から `t
 または `control.sh motor off`）です。`driver:=original` で teleop を常用するなら
 `sites/<場所>/overrides.yaml` で `cmd_vel_timeout` を 1 秒程度に下げることも検討してください。
 
-止めたあとパネルが黙るのも意図的です。停止時は 3 回だけゼロを出して黙ります
-（ゼロを流し続けると手動側の優先権が残り、自律側へ戻れないためです）。
+停止時は、パネルがゼロの指令を 3 回だけ送り、その後は送信を止めます。
+ゼロの指令を送り続けると手動側が優先されたままとなり、自律側に戻れないためです。
 
 **ゴールが走っている間はパネルの teleop を無効化**しています。
 仲裁では手動側が優先されますが、パネルを手動操作へ戻すには「中断」を押してください。

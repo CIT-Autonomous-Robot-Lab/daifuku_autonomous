@@ -24,7 +24,7 @@ cd ~/daifuku_autonomous   # リポジトリを置いた場所
 docker compose up -d
 ```
 
-続いてセッションを作り、3つの窓に割り当てます。
+続いてtmuxセッションを作り、自律移動、モーター電源、状態確認用の3つの窓を開きます。
 
 ```bash
 cd ~/daifuku_autonomous
@@ -98,9 +98,10 @@ Mid-360の搭載高さ（接地面から275mm、2026-08-03実測）なので、�
 **自己位置推定は19FがEMCL2、津田沼がEMCL3Dです。** `vi_planner`は`localizer: "external"`のまま
 外部推定器の推定姿勢を読みます。
 
-**地図も調整も渡しません。** 走らせる場所はlaunchの名前で決まり（`navigation.19f.launch.py`なら`19f`）、
-`overrides`はその場所の`src/daifuku_config/sites/<場所>/overrides.yaml`に固定です。**地図はその
-overrides自身が`site:`節で宣言します。**
+**基本起動では、地図も場所ごとの調整も引数で渡しません。** 走らせる場所はlaunchの名前で
+決まり（`navigation.19f.launch.py`なら`19f`）、`overrides`はその場所の
+`src/daifuku_config/sites/<場所>/overrides.yaml`に固定です。使用する地図は、
+そのファイルの`site:`節で指定します。
 
 ```yaml
 site:
@@ -130,8 +131,8 @@ site:
 
 経路計画用の`/map`は`vi_planner`、自己位置推定用の`/map_loc`は`emcl2`が読みます。
 
-**同じ地図で走らせるときも2行とも書きます。** 片方だけ書けるようにすると、書き忘れが
-もう一方の地図で黙って走る形になるためです（起動時にエラーで止まります）。同梱の
+**同じ地図で走らせるときも2行とも書きます。** 片方を書き忘れたときは、もう一方の地図を
+自動で使わず、起動時にエラーで止まります。同梱の
 `19f`は2行とも同じ地図、`tsudanuma`は別の地図です。
 
 **2枚を別にする構成は`localization:=emcl2`または`emcl3d`で使います。** `amcl`は従来の
@@ -143,12 +144,12 @@ site:
 既定のEMCL3DはPCDで推定し、`/map_loc`を読みません。それでも自己位置推定用の地図が
 決まっていれば`map_server_loc`を立てて`/map_loc`を出します。RVizで実環境と見比べるためです。
 
-RVizには`Map (navigation)`と`Map (localization)`の2つの表示があります。**既定でオンなのは
-後者（`/map_loc`）です**——経路計画用の地図は手で壁を描き足したり回廊の外を塗り潰したり
-してあるので、実環境と見比べるには実測のままの自己位置推定側のほうが読めます。同じ理由で
-**自己位置がその場で回り出す症状を追うときもこちら**です（貫通しているスキャンと
-突き合わせるべきなのは自己位置推定が使っている地図。[困ったとき](troubleshooting.md)）。
-経路計画が「なぜそこを通らないか」を見たいときだけ`Map (navigation)`をオンにしてください。
+RVizには`Map (navigation)`と`Map (localization)`の2つの表示があり、**既定では後者
+（`/map_loc`）がオンです**。経路計画用の地図には壁を描き足したり回廊の外を塗り潰したり
+してあるので、実環境と見比べるには実測のままの自己位置推定用の地図が適しています。
+自己位置がその場で回り出す症状を調べるときも、壁を貫通するスキャンは自己位置推定が
+使っている地図と見比べてください（[困ったとき](troubleshooting.md)）。
+経路が特定の場所を通らない理由を調べるときだけ`Map (navigation)`をオンにしてください。
 
 **`localization:=amcl`も`/map_loc`を使います。** `daifuku_localization`が
 自己位置推定用のmap serverとAMCLを起動します。VIでは`/map_loc`を出さないので、
@@ -244,10 +245,10 @@ ros2 launch daifuku_bringup navigation.19f.launch.py \
 beliefを張り直すためです（`adaptive`と`belief`は未シードでも立ち上がります）。推定姿勢は
 `/mcl_pose`ではなく`/viola_pose`に出ます。
 
-逆向きの取り違え——`localizer`を内蔵にしたまま`localization:=emcl2`で立てる——も
-起動時に止まります。通すと`map -> odom`の出し手が2つになり、さらに`pose_topic`
-（`mcl_pose`）が20 Hzの手動シードとして読まれて、**エラーも警告も出ないまま自己位置
-だけが壊れる**ためです。
+`localizer`を内蔵推定器に設定したまま`localization:=emcl2`を指定した場合も、起動時に
+止まります。この組み合わせを許すと`map -> odom`の配信元が2つになり、さらに
+`pose_topic`（`mcl_pose`）を20 Hzの手動シードとして読み込むため、**エラーも警告も
+出ないまま自己位置の推定だけがおかしくなります**。
 
 ## 経路計画と追従
 
@@ -264,7 +265,7 @@ ros2 launch daifuku_bringup navigation.19f.launch.py
 ros2 launch daifuku_bringup navigation.19f.launch.py velocity_smoother:=false
 ```
 
-投げ直しの前には3秒止まったままスキャンを取り込んで場を更新します。
+ゴールを送り直す前に、機体は3秒止まります。その間にスキャンを取り込んで場を更新します。
 上限は`src/daifuku_config/navigation/vi_planner.yaml`の`goal_retry_limit`です。
 巡回の失敗時動作は同じファイルの`stop_on_failure`で設定します。
 
@@ -345,8 +346,8 @@ RVizで次の順に操作します。
 3. 「Start」で巡回開始、「Cancel」で停止
 
 **「Cancel」はいつでも押せて、`/follow_waypoints`と`/navigate_to_pose`の
-ゴールを全部止めます。** パネルが持っていないゴール——RVizを立て直したあと、
-「Nav2 Goal」の単発ゴール——もこれで止まります。詳細は
+ゴールを全部止めます。** RVizを起動し直したあとのゴールや「Nav2 Goal」で送った単発の
+ゴールなど、パネルが管理していないゴールも止まります。詳細は
 [`src/daifuku_waypoint_manager/README.md`](../../src/daifuku_waypoint_manager/README.md)。
 
 `daifuku_maps/waypoints/`に津田沼の順路を版ごとに置いてあります
@@ -388,7 +389,7 @@ vi_planner: path with 412 poses in 0.34s (solved_now=true, iters=0, prefetched)
 順路は`/follow_waypoints`のゴールそのものが先読みへ渡ります。
 効いているかは上のログで判断してください。
 
-有効なぶん代償も常時払います。価値関数が同時に2つ生きるので、場も2つ要ります。
+先読みを有効にすると、価値関数が同時に2つ存在するため、場も2つ必要です。
 密ソルバではメモリがそのまま2倍です。compactでsinkがディスクへ出るのは
 `compact_sink_dir`を指定したときと`compact_ram_limit_mb`を超えたときだけで、
 **同梱の3地図はいまどれも出ません**。したがって場は丸ごとRAMに載ります——**19Fは
@@ -406,9 +407,9 @@ solveのCPUも取られます（追従の`try_lock`は邪魔しませんが、10
 
 ### 経路が引けた時点で走り出す（`early_start`）
 
-先読みが「解く時刻を早める」のに対して、こちらは**解く量を減らす**手です。解いて
-いるのは地図の全域ぶんの価値関数ですが、走り出すのに要るのは**いまの姿勢から
-ゴールまでの経路**だけなので、それが引けた時点でsolveを打ち切れます。
+先読みは計算を始める時刻を早めますが、`early_start`は計算量を減らします。
+価値関数は地図全域について解きますが、走り出すのに必要なのは**いまの姿勢から
+ゴールまでの経路**だけなので、経路が引けた時点でsolveを打ち切れます。
 
 `early_start`を`true`にすると打ち切ります（断片の`src/daifuku_config/navigation/vi_planner.yaml`は
 `false`のままで、**同梱の3地図は`sites/<場所>/overrides.yaml`で`true`にしています**）。判定は
