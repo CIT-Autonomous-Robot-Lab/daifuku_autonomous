@@ -225,6 +225,8 @@ class OverlayTest(unittest.TestCase):
                 self.assertEqual(params['scan_penalty'], 10000)
                 self.assertEqual(params['map_penalty_radius'], 0.4)
                 self.assertEqual(params['map_penalty'], 10000)
+                if path.parent.name in {'tsudanuma', 'tsukuba2026'}:
+                    self.assertEqual(params['waypoint_prefetch_threads'], 1)
                 if path.parent.name == 'tsukuba2026':
                     reference = load(root / 'navigation' / 'vi_planner.yaml')
                     overlay(
@@ -235,8 +237,7 @@ class OverlayTest(unittest.TestCase):
                     )
                     expected = reference['vi_planner']['ros__parameters']
                     self.assertEqual(params['map_scale'], 1)
-                    expected['map_scale'] = 1
-                    expected['waypoint_prefetch'] = False
+                    expected.update(map_scale=1, waypoint_prefetch=False)
                     self.assertEqual(params, expected)
 
 
