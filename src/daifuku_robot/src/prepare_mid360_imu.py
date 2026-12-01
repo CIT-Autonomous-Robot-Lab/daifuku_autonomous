@@ -44,13 +44,21 @@ rate.
 """
 
 import math
+from typing import Final
 
+from geometry_msgs.msg import TwistWithCovarianceStamped
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from sensor_msgs.msg import Imu
 
-STANDARD_GRAVITY = 9.80665
+STANDARD_GRAVITY: Final = 9.80665
+IMU_MAX_GAP_NS: Final = 200_000_000  # well above normal throttled IMU spacing
+# Average across several ~55 ms counter latches, not the instantaneous wheel twist.
+WHEEL_YAW_WINDOW_NS: Final = 200_000_000
+WHEEL_YAW_VARIANCE: Final = 2.5e-3  # noisier than the gyro (4e-4 rad²/s²)
 
 
 class PrepareMid360Imu(Node):
@@ -86,6 +94,40 @@ class PrepareMid360Imu(Node):
         self._subscription = self.create_subscription(
             Imu, 'imu_in', self._callback, qos_profile_sensor_data
         )
+        self._last_imu_stamp: int | None = None
+        self._wheel_yaw_start: tuple[int, float] | None = None
+        self._wheel_yaw_publisher = self.create_publisher(
+            TwistWithCovarianceStamped, 'wheel_yaw_out', qos_profile_sensor_data,
+        )
+        self._wheel_subscription = self.create_subscription(
+            Odometry, 'wheel_odom_in', self._on_wheel_odom, qos_profile_sensor_data,
+        )
+
+    def _on_wheel_odom(self, message: Odometry) -> None:
+        """Feed the EKF wheel yaw rate only while fresh gyroscope data is missing."""
+        stamp = Time.from_msg(message.header.stamp).nanoseconds
+        q = message.pose.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y**2 + q.z**2))
+        start, last_imu = self._wheel_yaw_start, self._last_imu_stamp
+        if start is None or stamp < start[0]:
+            self._wheel_yaw_start = (stamp, yaw)
+            if start is not None and last_imu is not None and last_imu > stamp:
+                self._last_imu_stamp = None
+            return
+
+        elapsed = stamp - start[0]
+        if elapsed < WHEEL_YAW_WINDOW_NS:
+            return
+        self._wheel_yaw_start = (stamp, yaw)
+        if last_imu is not None and stamp - last_imu < IMU_MAX_GAP_NS:
+            return
+
+        rate = TwistWithCovarianceStamped()
+        rate.header.stamp = message.header.stamp
+        rate.header.frame_id = message.child_frame_id
+        rate.twist.twist.angular.z = math.remainder(yaw - start[1], math.tau) / (elapsed / 1e9)
+        rate.twist.covariance[35] = WHEEL_YAW_VARIANCE
+        self._wheel_yaw_publisher.publish(rate)
 
     def _estimate_bias(self, message):
         """Adopt the mean of one still window as the gyro bias.
@@ -148,7 +190,8 @@ class PrepareMid360Imu(Node):
                math.degrees(means[2]), math.degrees(means[2]) * 60.0, count)
         )
 
-    def _callback(self, message):
+    def _callback(self, message: Imu) -> None:
+        self._last_imu_stamp = Time.from_msg(message.header.stamp).nanoseconds
         if self._estimating:
             self._estimate_bias(message)
 

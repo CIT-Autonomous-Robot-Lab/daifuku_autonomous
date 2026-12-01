@@ -72,8 +72,10 @@ IMUだけを間引くのは、rclpyがメッセージを受信するたびに処
 C++の`imu_throttle`で最大50 Hzに間引き、Python側の受信負荷を抑えます。
 入出力はBEST_EFFORT・深さ1で、古いIMUの再送待ちを避けます。元のスタンプや測定値は変えません。
 EKFは`frequency: 30.0`なので、この入力周期で足ります。
-**`imu_throttle`が停止すると`/imu/mid360`の配信も止まり、EKFは`imu0`を
-一度も受信しないまま車輪のデータだけで動作します。** エラーも警告も出ません。
+IMUの測定時刻が車輪より0.2秒以上古くなると、`prepare_mid360_imu.py`は
+車輪の積算姿勢の差分から求めたヨー角速度を`/wheel/yaw_fallback`へ出します。
+車輪速度の瞬間値は使いません。新しいIMUが届くと代替入力を止め、EKFは
+リセットせずにIMUへ戻ります。点群が復帰するまでは従来どおり、地図補正の鮮度で追従を判断します。
 
 **LiDARの帯（仰角と高さ）は場所ごとの`sites/<場所>/overrides.yaml`にあります。** navigationは
 場所のlaunch（`navigation.<場所>.launch.py`）を選べばその値になり、mappingは`overrides:=<場所>`を

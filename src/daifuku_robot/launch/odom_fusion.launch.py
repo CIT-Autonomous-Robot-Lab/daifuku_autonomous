@@ -111,6 +111,8 @@ def generate_launch_description():
             # 掛け算で変わる (src/daifuku_config/config/robot/sensors/mid360_ekf.yaml)。
             ('imu_in', '/livox/imu_throttled'),
             ('imu_out', '/imu/mid360'),
+            ('wheel_odom_in', wheel_odom_topic),
+            ('wheel_yaw_out', '/wheel/yaw_fallback'),
         ],
     )
 
