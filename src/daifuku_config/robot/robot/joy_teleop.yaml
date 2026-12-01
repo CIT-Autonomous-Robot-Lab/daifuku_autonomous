@@ -2,9 +2,7 @@
 # joy_teleop_params_file で joy_node と joy_teleop の両方へ渡す (joy:=false なら立てない)。
 # 1 つのファイルに 2 ノード分あるのは、節の名前でノードを選り分けるので混ざらないため。
 # 「既定」= joy_node は上流 joy パッケージ、joy_teleop は src/joy_teleop.py。
-# ボタンと軸の番号は **XInput (X モード)** のもの。DirectInput 側にすると総入れ替えに
-# なるので、合わなければ `ros2 topic echo /joy` で確かめて直すこと (番号違いは
-# **エラーにならず、ただ効かない**)。速度域と操作の意味は ../../../../docs/usage/joystick.md。
+# joy_node という名前で game_controller_node を起動する。番号は SDL の共通配置。
 # F710 は背面を X、MODE ランプを消灯にする。点灯中は左スティックと十字キーが入れ替わる。
 
 joy_node:
@@ -18,28 +16,34 @@ joy_teleop:
   ros__parameters:
     axis_linear: 1          # 既定 1: 前後に使う軸 (左スティックの上下)。上が前進
     axis_angular: 0         # 既定 0: 左スティックの左右。前進・停止中は左が左旋回、後退入力中は逆
-    axis_angular_right: 3   # 既定 3: 右スティックの左右。不感帯を超えたら左より優先し、後退入力中は逆
+    axis_angular_right: 2   # 既定 2: 右スティックの左右。不感帯を超えたら左より優先し、後退入力中は逆
+    axis_boost: 5           # 既定 5: RT。引き量に応じてスティックの前後速度の上限を上げる
     deadzone: 0.15          # 既定 同左: この傾き以下は 0。超えたところで min_speed に飛ぶ
+    yaw_tracking: true     # 既定 同左: IMU と odom が新鮮なとき、旋回追従と十字キー走行中の方位保持を補正する
 
-    linear_min_speed: 0.1   # 既定 同左 [m/s]: 不感帯を出た直後の速さ。ステップ 91 Hz 相当で、0 に丸められる min_step_frequency (5 Hz) には遠い
-    linear_max_speed: 0.5   # 既定 0.35 [m/s]: 目一杯倒したときの速さ。通常時の上限を 0.5 に引き上げる
-    linear_boost_speed: 1.2 # 既定 0.5 [m/s]: button_boost を押しているときの上限。RB ブースト時の上限を 1.2 に引き上げる
-    angular_min_speed: 0.3  # 既定 同左 [rad/s]: 旋回の下限。並進と同じ考え方
-    angular_max_speed: 1.0  # 既定 同左 [rad/s]: 旋回の上限
-    angular_boost_speed: 1.0 # 既定 1.5 [rad/s]: ブースト時の旋回の上限。angular_max_speed と同値なので、**RB を押しても旋回は変わらない** (上がるのは並進だけ)
+    linear_min_speed: 0.1   # 既定 同左 [m/s]: スティックが不感帯を出た直後の速さ
+    linear_max_speed: 0.8   # 既定 同左 [m/s]: スティック操作の通常上限
+    linear_boost_speed: 1.2 # 既定 同左 [m/s]: RB または RT 全引き時の前後速度の上限。加算しない
+    dpad_forward_speed: 0.8 # 既定 同左 [m/s]: 十字キー上の前進速度
+    dpad_reverse_speed: 0.5 # 既定 同左 [m/s]: 十字キー下の後進速度の大きさ
+    angular_min_speed: 0.4  # 既定 同左 [rad/s]: 旋回の下限。並進と同じ考え方
+    angular_max_speed: 1.2  # 既定 同左 [rad/s]: 旋回の上限
+    angular_boost_speed: 1.2 # 既定 同左 [rad/s]: RB 時の旋回の上限。通常と同じ
 
     # 加減速。ドライバは受けた速度をそのまま指令周波数にするので、段差のある指令は制御基板の
     # 閉ループを飽和させ、**エラーを出さずに指令より遅く・左右バラバラに回る** (未実測)。
     # 並進は加速と減速を同値にしてある (ノード既定は減速が 2 倍)。0 以下でその側を外せる。
     linear_accel: 1.0       # 既定 0.9 [m/s^2]: 0 -> 0.8 に 0.80 秒。**上げすぎると基板のループが飽和する** (指令より遅く・左右バラバラに回るだけでエラーは出ない)
     linear_decel: 1.0       # 既定 1.8 [m/s^2]: 0.8 -> 0 に 0.80 秒 = 0.32 m。**/joy が途切れたときの停止距離もこれ** (既定 1.8 では 0.18 m)
-    angular_accel: 6.0      # 既定 同左 [rad/s^2]: 0 -> 1.0 に 0.17 秒。並進より強くしてよいのは、旋回 1.0 rad/s が車輪では 125 Hz 相当 (0.8 m/s の 569 Hz より軽い) ため
-    angular_decel: 12.0     # 既定 同左 [rad/s^2]: 1.0 -> 0 に 0.083 秒。publish_rate 20 Hz では 2 刻みで降りるので、**これ以上上げても刻みが粗くなるだけ** (段差に近づく)
+    angular_accel: 6.0      # 既定 同左 [rad/s^2]: 0 -> 1.2 に 0.20 秒
+    angular_decel: 12.0     # 既定 同左 [rad/s^2]: 1.2 -> 0 に 0.10 秒 (20 Hz で 2 刻み)
 
-    button_toggle: 7        # 既定 7: START。hold_seconds 長押しで teleop の入/切
-    button_motor: 6         # 既定 6: BACK。単体で長押しするとモータ電源の入/切 (START と同時なら何もしない)
-    button_boost: 5         # 既定 5: RB。押しているあいだだけ上限が boost 側になる
+    button_toggle: 6        # 既定 6: START。hold_seconds 長押しで teleop の入/切
+    button_motor: 4         # 既定 4: BACK。単体で長押しするとモータ電源の入/切 (START と同時なら何もしない)
+    button_boost: 10        # 既定 10: RB。押しているあいだだけスティック走行の上限が boost 側になる
     button_resume: 1        # 既定 1: B (丸)。押し始めに /waypoint/resume を 1 回出し、停止点で止まっている巡回を waypoint_runner が再開する
+    button_dpad_up: 11      # 既定 11: 十字キーの上。押している間は dpad_forward_speed で前進
+    button_dpad_down: 12    # 既定 12: 十字キーの下。押している間は dpad_reverse_speed で後退
     hold_seconds: 2.0       # 既定 同左 [s]: 長押しと判定するまでの時間。START も BACK も押し続けてこの時間が経った時点で成立する
 
     publish_rate: 20.0      # 既定 同左 [Hz]: /cmd_vel_teleop を出す周期。twist_mux の timeout 0.5 s より十分速く

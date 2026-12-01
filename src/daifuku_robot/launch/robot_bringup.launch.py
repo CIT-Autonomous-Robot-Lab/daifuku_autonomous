@@ -171,7 +171,8 @@ def _joy_teleop(context):
     return [
         Node(
             package='joy',
-            executable='joy_node',
+            # 上下を独立したボタンで受け、斜めから左右へ移っても上下の解放を拾う。
+            executable='game_controller_node',
             name='joy_node',
             output='screen',
             parameters=[params_file],
