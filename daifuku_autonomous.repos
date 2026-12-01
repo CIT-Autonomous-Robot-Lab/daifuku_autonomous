@@ -10,11 +10,11 @@ repositories:
   src/emcl3d:
     type: git
     url: https://github.com/NOPLAB/emcl3d.git
-    version: 5af3394c8b9f94f2b8f49810900c2ed5f6ee12e4
+    version: 8b505fee467cdb182b7a49831669dec14d7e6d2b
   src/value_iteration3:
     type: git
     url: https://github.com/NOPLAB/value_iteration3.git
-    version: f956008cbf6b401a6489c9578ec090b531f7b810
+    version: 80139c37c002ef6b90ccc9f0c35d21a4ced0331e
   src/raspicat_ros:
     type: git
     url: https://github.com/CIT-Autonomous-Robot-Lab/raspicat_ros.git

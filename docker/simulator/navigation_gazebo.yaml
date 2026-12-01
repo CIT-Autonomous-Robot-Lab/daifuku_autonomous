@@ -13,5 +13,5 @@ daifuku_localization:
 daifuku_navigation:
   vi_planner:
     ros__parameters:
-      # Reserve part of the 0.35 m world-truth gate for localization uncertainty.
-      goal_margin_radius: 0.1
+      # At 0.05 m/cell, 0.13 m passes VI's goal-region check and leaves room in the 0.35 m world-truth gate.
+      goal_margin_radius: 0.13

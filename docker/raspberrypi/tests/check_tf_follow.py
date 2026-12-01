@@ -94,6 +94,8 @@ def main() -> None:
             ['ros2', 'run', 'daifuku_navigation', 'tf_pose.py'],
             ['ros2', 'run', 'vi_planner', 'vi_planner', '--ros-args',
              '-p', 'standalone:=true', '-p', 'pose_topic:=vi_pose_from_tf',
+             # テスト用の0.25 mセルでも値がゴールから広がる半径を指定する。
+             '-p', 'goal_margin_radius:=0.5',
              '-p', 'external_pose_max_age_sec:=0.5', '-p', 'value_publish_interval_ms:=-1'],
         ):
             child = subprocess.Popen(command, start_new_session=True)
