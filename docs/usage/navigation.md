@@ -95,8 +95,8 @@ Mid-360の搭載高さ（接地面から275mm、2026-08-03実測）なので、�
 価値反復グローバル／ローカルプランナとMid-360が既定構成です。RVizは既定では
 起動しません（実機がheadlessのため。PC側から開きます）。
 
-**自己位置推定は19FがEMCL2、津田沼がEMCL3Dです。** `vi_planner`は`localizer: "external"`のまま
-外部推定器の推定姿勢を読みます。
+19Fと津田沼ではEMCL3Dが既定です。`vi_planner`は`localizer: "external"`のまま
+外部推定器が配信するTFから姿勢を取得します。
 
 **基本起動では、地図も場所ごとの調整も引数で渡しません。** 走らせる場所はlaunchの名前で
 決まり（`navigation.19f.launch.py`なら`19f`）、`overrides`はその場所の
@@ -204,6 +204,18 @@ ros2 launch daifuku_bringup navigation.19f.launch.py
 
 `elevation_filter:=false`を指定すると、既定の購読先は生点群の`/livox/lidar`に戻ります。
 
+### 外部姿勢の鮮度
+
+`vi_tf_pose`は地図補正（`map -> odom`のTF）のタイムスタンプと、
+そのタイムスタンプを初めて読み取った時刻のうち、早いほうを姿勢の時刻に使います。
+EMCL3Dでは点群の時刻からの処理遅れも含みます。AMCLなどが未来の時刻を付けた場合は、
+読み取った時刻から数えます。経過時間が上限に達すると`vi_planner`は追従を止めます。
+
+上限の既定値は0.5秒です。場所ごとに変えるには、対象の`overrides.yaml`の
+`daifuku_navigation.vi_planner.ros__parameters`に`external_pose_max_age_sec`を秒単位で指定します。
+`0.0`を指定すると、姿勢が古くなってもこの条件では停止しません。
+内蔵推定器（`localization:=vi`）ではこの上限を使いません。
+
 ### `localization:=vi`（プランナ内蔵の推定器）
 
 `vi_planner`は2026-08-09の上流の更新から自己位置推定も持ちます（VIOLA）。これに
@@ -230,9 +242,8 @@ ros2 launch daifuku_bringup navigation.19f.launch.py
 `solver: "frontier2d_sparse_compact"`のまま`true`と書くと起動時に止まります。
 19Fではemcl2への切り替えに伴い、`active_reloc`・`map_clear_from_scan`・`qmdp`の
 上書きを外しました。`solver`は密（`frontier2d_sparse`）のまま維持しています。
-`map_scale: 2`込みで実測655 MB、`waypoint_prefetch: true`で場が2本になり
-**1.31 GB**なので、**Pi 4（4 GB）では先読みを外してください**。
-密へ戻した経緯は[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md)にあります。
+`map_scale: 2`のとき、場1本のメモリ使用量は実測655 MBです。密ソルバを選んだ理由は
+[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md)にあります。
 
 ```bash
 # 試す場所の設定で localizer を adaptive などへ変更した場合のみ
@@ -315,10 +326,11 @@ ros2 launch daifuku_bringup navigation.tsudanuma.launch.py
 自由セル・連結性・上下方向を検算します（PGMの行0は地図のy最大側）。
 順路の半径下限と既知事項は[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md)にあります。
 
-価値反復は`map_scale: 2`で内部解像度0.20 mのcompactソルバを使い、確定出力は約711 MBです。
-`waypoint_prefetch`が有効で場を2本持つため、**8 GB機が前提**です。4 GB機では
-`src/daifuku_config/sites/tsudanuma/overrides.yaml`の`waypoint_prefetch`を`false`にしてください
-（`overrides:=none`では自己位置推定の調整まで失います）。
+津田沼では計画地図を読み込んだあと、`map_scale: 3`でVIの内部解像度を0.30 mにします。
+配信する`/map`の解像度は変わりません。ソルバとメモリ使用量の目安は
+[地図ごとの解像度とメモリ](../../src/daifuku_config/README.md#地図ごとの解像度とメモリ)を参照してください。
+津田沼で先読みを使う構成は8 GB機が前提です。4 GB機で走らせる場合は
+[先読みを無効にしてください](#次の点を走行中に解いておくwaypoint_prefetch)。
 
 ## ゴールを指定する
 
@@ -350,9 +362,9 @@ RVizで次の順に操作します。
 ゴールなど、パネルが管理していないゴールも止まります。詳細は
 [`src/daifuku_waypoint_manager/README.md`](../../src/daifuku_waypoint_manager/README.md)。
 
-`daifuku_maps/waypoints/`に津田沼の順路を版ごとに置いてあります
-（`waypoints_tsudanuma_v1.0.yaml`と`v1.1`。回廊地図の座標系）。パネルの「Load YAML」で読みます（`19f`では座標が地図の外に
-出るため使えません）。
+津田沼の順路はパネルの「Load YAML」で読み込みます。使える順路ファイルは
+[津田沼の地図と順路](../../src/daifuku_maps/maps/tsudanuma/README.md#2d地図と順路)に記載しています。
+津田沼の順路は19Fでは点が地図の外に出るため使えません。
 
 RVizのFixed Frameとwaypointの`frame_id`が一致している必要があります。ずれていると
 追加も追加読み込みも拒否され、パネルのステータス行にだけ理由が出ます。
@@ -374,34 +386,21 @@ solveの過去の実測は19Fが29秒、津田沼が87秒です。
 `src/daifuku_config/navigation/vi_planner.yaml`の`waypoint_prefetch`を`true`にすると、いまの点へ
 走っているあいだに次の点を別スレッドで解いておき、着いたらsolveを飛ばして受け取ります。
 
-**いま`true`なのは`19f`だけです。** 断片（`src/daifuku_config/navigation/vi_planner.yaml`）は
-`false`で、それを上書きしているのは`sites/19f/overrides.yaml`だけです。津田沼は
-2026-08-07に`true`にしたあと、**2026-08-08に`false`へ戻しました**——走行中の固まりの
-容疑者を切り分けるためで、あちらは場が648 MB×2＝1.3 GBになります。2026-08-04にも一度
-**断片**で`true`へ反転して同日の実機で固まりが出たため、容疑者の1つとして戻した経緯が
-あります（切り分けは未了）。効いた回はログに出ます。
+共通設定は`false`です。津田沼とつくば2025では場所別設定で`true`にしています。
+19Fとつくば2026では無効です。
 
-```
-vi_planner: prefetched the value function for (12.30, -4.50) in 31.20s
-vi_planner: path with 412 poses in 0.34s (solved_now=true, iters=0, prefetched)
-```
+`/follow_waypoints`の次のゴールが先読みの対象です。ログの
+`prefetched the value function`は先読みの計算が終わったことを示します。
+追従にその結果を使ったかどうかは、`adopted from prefetch`が出たかで確認します。
 
-順路は`/follow_waypoints`のゴールそのものが先読みへ渡ります。
-効いているかは上のログで判断してください。
-
-先読みを有効にすると、価値関数が同時に2つ存在するため、場も2つ必要です。
-密ソルバではメモリがそのまま2倍です。compactでsinkがディスクへ出るのは
-`compact_sink_dir`を指定したときと`compact_ram_limit_mb`を超えたときだけで、
-**同梱の3地図はいまどれも出ません**。したがって場は丸ごとRAMに載ります——**19Fは
-2026-08-09に`solver`を密へ戻したので、sinkの95 MB×2ではなく場そのものが
-655 MB×2＝1.31 GB**です（密にはディスクへ逃がす口がありません）。津田沼は`true`へ
-戻せば648 MB×2＝1.3 GBが匿名メモリとして居座ります。
-solveのCPUも取られます（追従の`try_lock`は邪魔しませんが、10Hzの制御周期がずれ得ます）。
-**Pi 4（4 GB）で走らせるなら`sites/19f/overrides.yaml`の`waypoint_prefetch`を`false`へ
-戻してください**——既定の場所が`19f`なので、引数を何も足さずに立てるとPi 4でも
-これが効きます（Pi 5の8 GBを前提にしている点は`compact_ram_limit_mb`と同じ事情です）。
-走行中に固まるようになったときも、まずここを戻して切り分けます。
-**まだ実機でもpi4_simでも通していません。**
+先読みを有効にすると、現在のゴールと次のゴールの価値関数を同時に保持します。
+`compact_sink_dir`を指定していない場合、compactソルバは`compact_ram_limit_mb`を使って
+価値関数と方策の出力1本をRAMに置くか判断します。出力が閾値を超えるとディスクに置きます。
+この設定は先読みを含むプロセス全体のメモリ使用量を制限しません。
+先読みの計算でCPU負荷が増え、制御周期がずれることもあります。
+4 GB機で走らせる場合は、対象の`src/daifuku_config/sites/<場所>/overrides.yaml`で
+`waypoint_prefetch`を`false`にしてください。走行中に停止するようになった場合も、
+先読みを無効にして切り分けます。
 
 詳細は[`src/daifuku_waypoint_manager/README.md`](../../src/daifuku_waypoint_manager/README.md)。
 
@@ -411,8 +410,8 @@ solveのCPUも取られます（追従の`try_lock`は邪魔しませんが、10
 価値関数は地図全域について解きますが、走り出すのに必要なのは**いまの姿勢から
 ゴールまでの経路**だけなので、経路が引けた時点でsolveを打ち切れます。
 
-`early_start`を`true`にすると打ち切ります（断片の`src/daifuku_config/navigation/vi_planner.yaml`は
-`false`のままで、**同梱の3地図は`sites/<場所>/overrides.yaml`で`true`にしています**）。判定は
+共通設定では`early_start`は`false`です。19F、津田沼、つくば2026では場所別設定で
+`true`にしています。打ち切りの判定は
 ロールアウトそのもの（`compute_path_to_pose`が返すのと同じ辿り方）なので、
 **打ち切った場でも経路は必ず引けます**。先読みとは別物なので、両方同時に有効に
 できます。
@@ -435,8 +434,8 @@ vi_planner: dropped the truncated value function (early_start) after 30 ticks wi
 **走りながら**埋まっていきます（早期走り出しで未確定の場を渡されたときだけは起点が要るので、
 密は地図を丸ごと種に積み、compactは丸ごと修復の待ち行列へ入れます）。
 
-**効かない地図があります。** compact（断片の既定。2026-08-09に`19f`を密へ戻したので、
-いまcompactなのは津田沼だけです）の確定は値バンド単位でしか進まず、
+compactソルバでは地図によって計算を短縮できない場合があります。
+値は値バンド単位でしか確定せず、
 バンド幅は`4 × 1手で進む最大セル数 × 最大ペナルティ`です
 （`frontier2d_sparse_compact.rs`の`couple_margin`）。`19f`の
 0.1 m/セル・`action_forward_m` 0.5 m・`map_penalty: 30`なら
@@ -444,8 +443,8 @@ vi_planner: dropped the truncated value function (early_start) after 30 ticks wi
 値を入れただけで、実測ではありません**（バンド幅の実測は取っていません）。
 地図の値域が丸ごと1バンドに収まると波2つで解き終わってしまい、打ち切る隙がありません。
 このとき**エラーも警告も出ず、ただ何も短くなりません**。建物1フロア程度の広さは
-こちら側の見込みで、効くのはそれより広い地図です。**19Fと津田沼では`true`にしてあります。
-19Fは密へ戻したのでバンドが無くなり、効くようになりました**（上の600ステップの話は
+こちら側の見込みで、効くのはそれより広い地図です。19Fは密へ戻したので
+バンドが無くなり、効くようになりました（上の600ステップの話は
 compactだった頃のものです）。前進量とペナルティを下げても
 `map_scale`を上げてもバンドは狭くなり、効きやすくなります。効いたかは上のログの`cut short` /
 `truncated`で判断してください。

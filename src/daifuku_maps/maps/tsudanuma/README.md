@@ -15,12 +15,13 @@ PCD本体はGitに含めません。設定は`src/daifuku_config/sites/tsudanuma
 | `navigation/tsudanuma-challenge_nav.yaml` | 回廊の生成元。手描きの進入禁止壁を含む |
 | `localization/tsudanuma-challenge_loc.yaml` | 実測の2D地図。PCDの座標合わせに使った壁面 |
 
-`waypoints/waypoints_tsudanuma_v1.0.yaml`と`v1.1.yaml`はこの座標系の順路です。
+この座標系の順路は`daifuku_maps/waypoints/`の`waypoints_tsudanuma_v1.0.yaml`、
+`waypoints_tsudanuma_v1.1.yaml`、`waypoints_tsudanuma_v1.2.yaml`です。
 原点`[-100, -100]`・解像度0.05 mの旧地図用の順路とは共用できません。
 改名前の順路を外部に保存している場合も、ファイル名だけで判断しないでください。
 
 回廊は順路から生成するため、順路変更時はリポジトリのルートで再生成します。
-両方の版を使うので、生成時には両方を渡します。
+`--waypoints`には走行に使う順路をすべて指定します。次はv1.0とv1.1を使う例です。
 
 ```bash
 uv run tools/maps/corridor_map.py \
@@ -35,14 +36,15 @@ uv run tools/maps/corridor_map.py \
 この順路では半径8.0 m未満で回廊が壁に分断されるため、余裕を含めて8.5 mにしています。
 `tools/maps/verify_{map_thresholds,corridor_orientation,waypoints}.py`も使います。
 
-v1.1の`waypoint_5`とv1.2の`waypoint_3`は、計画用の手描き壁の中にあった
+v1.1の`waypoint_5`とv1.2の`waypoint_3`は計画用の手描き壁の中にあった
 旧座標（90.7896, 35.2888）から、自由セル（89.99, 34.389）へ移しました。
 
 地図には次の制約があります。
 
 - `free_thresh: 0.2`は上流の値です。未観測画素205が自由セルへ分類されるため、
   閾値の検査は問題を報告します。
-- `map_scale: 2`で内部解像度は0.20 mです。3へ上げると狭い通路が失われます。
+- `/map`の解像度は0.10 mです。VIは`map_scale: 3`で0.30 mに縮小して計画するため、
+  元の地図で通れる狭い通路でも経路を引けない場合があります。
 - 先読みは場を2本保持します。8 GB機が前提で、4 GB機では`waypoint_prefetch`を無効にします。
 
 ## 点群地図の取得
