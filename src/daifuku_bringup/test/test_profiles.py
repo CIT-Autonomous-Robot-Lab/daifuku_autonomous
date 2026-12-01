@@ -68,6 +68,7 @@ def test_installed_site_composes_its_maps_and_one_watcher(
     assert len(watchers) == 1
     assert os.path.isfile(context.launch_configurations['params_file'])
     assert context.launch_configurations['localization'] == 'emcl3d'
+    assert context.launch_configurations['emcl3d_map_source'] == 'vq'
     assert context.launch_configurations['map_pcd'] == str(pcd)
     emcl3d = params.load(context.launch_configurations['emcl3d_params_file'])
     assert emcl3d['emcl3d']['ros__parameters']['cloud_topic'] == '/livox/lidar_elevation'

@@ -75,6 +75,7 @@ pkgs.mkShell ({
     pkgs.apr
     pkgs.aprutil
     pkgs.cmake
+    pkgs.hdf5
     pkgs.cargo
     pkgs.rustc
     pkgs.cargo-ament-build
@@ -92,6 +93,7 @@ pkgs.mkShell ({
         ament-cmake-copyright
         ament-cmake-core
         ament-cmake-flake8
+        ament-cmake-gtest
         ament-cmake-lint-cmake
         ament-cmake-pytest
         ament-cmake-xmllint

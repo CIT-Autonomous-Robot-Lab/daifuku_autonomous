@@ -27,6 +27,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node, SetParametersFromFile, SetRemap
 from launch_ros.descriptions import ParameterValue
+from launch_ros.utilities import evaluate_parameters, normalize_parameters
 
 from daifuku_navigation_launch import nav2_params
 
@@ -109,12 +110,19 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
     common: dict[str, str | LaunchConfiguration] = {
         name: LaunchConfiguration(name) for name in common_names
     }
+    # VTC は LoadMap を使い、手動起動では lifecycle を外部から操作する。
+    # lifecycle_manager に渡すノードパラメータと同じ規則で真偽値を読む。
+    autostart = evaluate_parameters(
+        context, normalize_parameters([{'autostart': common['autostart']}]),
+    )[0]['autostart']
+    needs_lifecycle_map = site is None or autostart is False
+    common['map_server_backend'] = 'nav2' if needs_lifecycle_map else 'vq'
     navigation = common | {name: LaunchConfiguration(name) for name in [
         'map', 'params_file', 'params_dir', 'bond_params_file', 'velocity_smoother',
     ]}
     localization_names = LOCALIZATION_PARAMETER_ARGUMENTS + (
         'map_loc', 'map_pcd', 'emcl2_executable', 'emcl2_node_name', 'leveling',
-        'emcl3d_compute_backend',
+        'emcl3d_compute_backend', 'emcl3d_map_source',
     )
     localization = common | {
         name: LaunchConfiguration(name) for name in localization_names

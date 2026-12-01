@@ -51,6 +51,35 @@ def test_fixed_site_ignores_global_site_and_environment(monkeypatch, tmp_path):
     assert context.launch_configurations['overrides'] == '19f'
 
 
+@pytest.mark.parametrize('site,autostart,expected', [
+    ('tsudanuma', 'true', 'vq'), ('tsukuba2026', 'true', 'vq'),
+    ('tsudanuma', 'false', 'nav2'), ('tsudanuma', 'off', 'nav2'),
+    ('tsudanuma', 'no', 'nav2'), ('tsudanuma', 'yes', 'vq'),
+    (None, 'true', 'nav2'),
+])
+def test_map_components_keep_lifecycle_for_vtc_and_manual_start(
+    site: str | None, autostart: str, expected: str,
+) -> None:
+    context = LaunchContext()
+    context.launch_configurations['autostart'] = autostart
+    for action in composition.generate_navigation(site).entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+
+    pending = composition._assemble_navigation(context, site=site)
+    backends = []
+    while pending:
+        action = pending.pop()
+        if isinstance(action, GroupAction):
+            pending.extend(action.get_sub_entities())
+        elif isinstance(action, IncludeLaunchDescription):
+            backends.extend(
+                perform_substitutions(context, normalize_to_list_of_substitutions(value))
+                for name, value in action.launch_arguments if name == 'map_server_backend'
+            )
+    assert backends == [expected, expected]
+
+
 @pytest.mark.parametrize('backend', ['', 'emcl2'])
 def test_dual_scan_only_runs_for_2d_localization(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: str,

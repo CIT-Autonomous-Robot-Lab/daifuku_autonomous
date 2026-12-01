@@ -33,7 +33,7 @@ navigation は perception/localization/navigation、mapping は perception/mappi
 launch を終了します。`warn` は通知だけ、`off` は監視を立てません。
 
 自律移動は standalone `vi_planner` が担います。`nav2/` にあるのは共通部品の設定で、
-Nav2 の map server・velocity smoother・lifecycle 管理と、選択時の AMCL は引き続き使います。
+Nav2 の velocity smoother・lifecycle 管理と、選択時の AMCL は引き続き使います。
 巡回の失敗時動作は VI の `stop_on_failure`、再試行上限は `goal_retry_limit` で設定します。
 `waypoint_pause_sec` は廃止済みで、点と点のあいだに人工的な待ち時間は入れません。
 
@@ -134,11 +134,25 @@ daifuku_navigation:
 明示した `map:=` / `map_loc:=` は、その役の宣言と同じファイルでなければ起動できません。
 場所別宣言が無く `map:=` だけを渡した場合、`map_loc` はその地図を使います。
 emcl2 系は別々の 2D 地図を使えます。AMCL と VI 内蔵推定は同一地図に限られます。
-`map_server_loc` に設定節を足しません。地図パスは launch が直接渡し、
-キー名で書き換える `RewrittenYaml` が両方を同じ地図にするのを避けます。
-場所別入口の既定は emcl3d です。`/map_loc` は読まず、仰角フィルタ後の点群を
-PCD と照合します。`/map_loc` は RViz で見比べるために、地図が決まっていれば配信します。自己位置推定用の PCD が解決できなければ起動を止めます。
+
+場所別 launch の通常起動では `vq_map_server` が trinary モードの地図を読み込み、
+従来と同じ `OccupancyGrid` 型で `/map` と `/map_loc` を配信します。地図の差し替えには
+launch の再起動が必要です。VTC と `autostart:=false` では従来の Nav2 map server を使います。
+地図のパスは launch が直接渡すため、`map_server_loc` の設定節は追加しません。
+
+場所別 launch の既定の自己位置推定器は EMCL3D です。仰角フィルタ後の点群を 3D 地図と照合し、
+`/map_loc` は読みません。自己位置推定用の 2D 地図が決まっている場合は、RViz で実環境と
+見比べられるように `/map_loc` を配信します。
+
+既定の `emcl3d_map_source:=vq` では、launch が PCD のパスと `map_voxel_size` を
+`vq_map_server_3d` に渡します。EMCL3D は圧縮地図の占有ビットを直接照会するため、
+地図を点群に展開せず、点ごとの距離インデックスも作りません。距離の計算に使うのは
+占有セルの中心です。`emcl3d_map_source:=pcd` で従来の方式に戻すと、セル内の点の重心を
+使います。
+
+どちらの方式でも、自己位置推定用の PCD が決まらなければ起動時にエラーになります。
 同梱・配布された PCD がない場合は、計画地図と座標を合わせた PCD を `map_pcd:=` で渡します。
+
 emcl3d の粒子の拡散は移動量に比例するので、既定のままでは静止中に粒子が散らず、
 自己位置がほとんど補正されません。`min_noise_scale` で倍率に下限を設け、静止中も補正を続けます。
 大きくすると静止中の推定値が揺れやすくなります。

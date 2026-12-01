@@ -131,6 +131,12 @@ site:
 
 経路計画用の`/map`は`vi_planner`、自己位置推定用の`/map_loc`は`emcl2`が読みます。
 
+場所別 launch の通常起動では `vq_map_server` が 2D 地図を `OccupancyGrid` として
+配信します。地図は起動時に読み込むため、差し替えには launch の再起動が必要です。
+VTC では `LoadMap` で地図を切り替えるため、従来の Nav2 map server を使います。
+`autostart:=false` を指定した場合も、手動でライフサイクルを操作できるように
+Nav2 map server を使います。
+
 **同じ地図で走らせるときも2行とも書きます。** 片方を書き忘れたときは、もう一方の地図を
 自動で使わず、起動時にエラーで止まります。同梱の
 `19f`は2行とも同じ地図、`tsudanuma`は別の地図です。
@@ -141,8 +147,9 @@ site:
 
 **`localization:=vi`（VIOLA）では`map_server_loc`を立てません。**
 同じVIノードが`/map`を使って推定し、`map→odom`を所有します。
-既定のEMCL3DはPCDで推定し、`/map_loc`を読みません。それでも自己位置推定用の地図が
-決まっていれば`map_server_loc`を立てて`/map_loc`を出します。RVizで実環境と見比べるためです。
+EMCL3D は PCD を元にした 3D 地図で推定し、`/map_loc` を読みません。自己位置推定用の
+2D 地図が決まっていれば、RViz で実環境と見比べられるように `map_server_loc` が
+`/map_loc` を配信します。
 
 RVizには`Map (navigation)`と`Map (localization)`の2つの表示があり、**既定では後者
 （`/map_loc`）がオンです**。経路計画用の地図には壁を描き足したり回廊の外を塗り潰したり
@@ -191,11 +198,18 @@ ros2 launch daifuku_bringup navigation.19f.launch.py \
 
 ### `localization:=emcl3d`（点群地図での6DoF推定）
 
-外部パッケージ`emcl3d`（`NOPLAB/emcl3d`）を立てます。`/scan`ではなく、仰角フィルタ後・
-2D投影前の`/livox/lidar_elevation`をPCDの点群地図と照合し、`map -> odom`のTFと
-`/mcl_pose`を出します。`vi_planner`は`map -> odom -> base_footprint`のTFから姿勢を取得します。
-地図は`overrides`の`site: map: pointcloud:`
-（`19f`は`19f/map_19f.pcd`）か`map_pcd:=`で、経路計画用の`/map`は従来どおり2D地図です。
+外部パッケージ `emcl3d`（`NOPLAB/emcl3d`）を起動します。EMCL3D は `/scan` ではなく、
+仰角フィルタを通した 2D 投影前の点群 `/livox/lidar_elevation` を 3D 地図と照合します。
+EMCL3D は `map -> odom` の TF と `/mcl_pose` を出し、`vi_planner` は
+`map -> odom -> base_footprint` の TF から姿勢を取得します。
+
+既定では `vq_map_server_3d` が PCD を読み込んで圧縮地図を作り、EMCL3D はその地図を
+展開せずに照会します。`emcl3d_map_source:=pcd` を指定すると、EMCL3D が従来どおり
+PCD を直接読み込みます。
+
+どちらの方式でも PCD が必要です。場所別の PCD は `overrides` の `site: map: pointcloud:`
+で設定します（`19f` は `19f/map_19f.pcd`）。起動引数 `map_pcd:=` でも指定できます。
+経路計画用の `/map` はどちらの方式でも 2D 地図です。
 **PCDの座標が2D地図と揃っていないと、推定は合っていても経路がずれます**（19Fは未検証）。
 
 ```bash

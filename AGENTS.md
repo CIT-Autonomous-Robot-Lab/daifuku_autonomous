@@ -89,8 +89,10 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
 - 設定変更は sentinel が launch を終了させます。機体は Compose が上げ直しますが、
   手動起動した navigation/mapping は終了したままです。保存前の地図も失い得るので、
   長時間の地図作成では `config_watch:=warn` を使います。
-- 自律移動は standalone `vi_planner` だけです。Nav2 の map server・lifecycle・
-  velocity smoother と AMCL は共通部品として使います。
+- 自律移動は standalone `vi_planner` だけです。固定サイトの通常起動では
+  `vq_map_server` が 2D 地図を配信します。VTC と `autostart:=false` では、
+  `LoadMap` と lifecycle 操作を維持するため Nav2 map server を使います。
+  Nav2 の lifecycle 管理・velocity smoother と AMCL は共通部品として使います。
   `follow`、`standalone`、`publish_tf` は launch の所有とし、設定へ書きません。
   同じ名前のアクションサーバや TF の出し手を増やさないためです。
 - 外部推定器を使うときは VI の `localizer: external`、`localization:=vi` のときは
