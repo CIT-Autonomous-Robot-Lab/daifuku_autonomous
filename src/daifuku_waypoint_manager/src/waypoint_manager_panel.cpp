@@ -52,6 +52,7 @@ constexpr char kStopsTopic[] = "/waypoint/stops";
 // 再開は joy_teleop もゲームパッドの B で出す。
 constexpr char kStartTopic[] = "/waypoint/start";
 constexpr char kResumeTopic[] = "/waypoint/resume";
+constexpr char kCancelTopic[] = "/waypoint/cancel";
 // waypoint_runner の状態。どちらも latch なので、つなぎ直したときにも届く。
 constexpr char kStatusTopic[] = "/waypoint/status";
 constexpr char kNextTopic[] = "/waypoint/next";
@@ -137,6 +138,7 @@ void WaypointManagerPanel::onInitialize()
     kStopsTopic, rclcpp::QoS(1).transient_local());
   start_publisher_ = node_->create_publisher<std_msgs::msg::Empty>(kStartTopic, rclcpp::QoS(10));
   resume_publisher_ = node_->create_publisher<std_msgs::msg::Empty>(kResumeTopic, rclcpp::QoS(10));
+  cancel_publisher_ = node_->create_publisher<std_msgs::msg::Empty>(kCancelTopic, rclcpp::QoS(10));
   clicked_point_subscription_ = node_->create_subscription<geometry_msgs::msg::PointStamped>(
     kClickedPointTopic, rclcpp::QoS(10),
     [this](geometry_msgs::msg::PointStamped::SharedPtr point) {
@@ -838,7 +840,7 @@ void WaypointManagerPanel::cancelFollowing()
   }
   cancel_bursts_ = kCancelBursts;
   cancel_sent_any_ = false;
-  setStatus("Cancelling every goal on /follow_waypoints and /navigate_to_pose...");
+  setStatus("Cancelling the tour and all running navigation goals...");
   // 1 発目はその場で。残りをタイマで投げ直す。
   sendCancelBurst();
   if (cancel_bursts_ > 0 && cancel_timer_) {
@@ -852,6 +854,8 @@ void WaypointManagerPanel::sendCancelBurst()
   if (cancel_bursts_ > 0) {
     --cancel_bursts_;
   }
+  // STOP で一時停止中は action にゴールがない。機体側の再開待ちも解除する。
+  cancel_publisher_->publish(std_msgs::msg::Empty());
   QPointer<WaypointManagerPanel> panel(this);
   for (size_t i = 0; i < cancel_clients_.size(); ++i) {
     const auto & client = cancel_clients_[i];
@@ -887,12 +891,10 @@ void WaypointManagerPanel::sendCancelBurst()
     cancel_timer_->stop();
   }
   if (!cancel_sent_any_) {
-    // どちらのサービスも見えなかった = サーバが落ちている。取り消しは届いて
-    // いないので、機体が走っていれば走ったままになる。
+    // どちらの action にも取消を送れていない。走行中なら停止したとは限らない。
     setStatus(
-      "Neither cancel service is reachable - the servers are gone, so nothing was "
-      "cancelled. If the robot is still moving, stop it with the joystick or the "
-      "motor power.");
+      "Neither action cancel service is reachable. If the robot is still moving, "
+      "stop it with the joystick or the motor power.");
   }
   updateButtons();
 }

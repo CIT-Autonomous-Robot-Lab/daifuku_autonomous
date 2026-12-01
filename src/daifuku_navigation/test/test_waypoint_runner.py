@@ -195,3 +195,35 @@ def test_resume_while_following_is_ignored(system):
     harness.release.set_result(None)
     spin_until(lambda: harness.next == 2, 'pause after release')
     assert harness.goals == [[0.0, 1.0]]
+
+
+@pytest.mark.parametrize('result_still_pending', [False, True], ids=['paused', 'result-race'])
+def test_cancel_prevents_resuming_the_tour(
+    system: tuple[
+        runner_module.WaypointRunner, Harness, Callable[[Callable[[], bool], str], None],
+    ],
+    result_still_pending: bool,
+) -> None:
+    _, harness, spin_until = system
+    cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
+    if result_still_pending:
+        harness.hold = True
+        harness.start_pub.publish(Empty())
+        spin_until(lambda: harness.next == -1 and bool(harness.goals), 'segment in flight')
+    else:
+        stopped_at_first_stop(harness, spin_until)
+
+    spin_until(lambda: cancel.get_subscription_count() > 0, 'runner accepts tour cancellation')
+    cancel.publish(Empty())
+    if result_still_pending:
+        # action の取消が成功結果に間に合わなかった場合を再現する。
+        spin_until(lambda: harness.status.startswith('Cancel requested'), 'cancel received')
+        harness.release.set_result(None)
+        spin_until(lambda: harness.next != -1, 'segment result')
+    else:
+        spin_until(lambda: harness.next == 0, 'paused tour canceled')
+    assert harness.next == 0
+
+    harness.resume_pub.publish(Empty())
+    spin_until(lambda: 'resume ignored' in harness.status, 'rejected resume')
+    assert harness.goals == [[0.0, 1.0]]

@@ -56,6 +56,7 @@ class WaypointRunner(Node):
         self._segment = (0, 0)
         self._segment_key: tuple | None = None
         self._following = False
+        self._cancel_requested = False
         self._feedback_index: int | None = None
         self._client = ActionClient(self, FollowWaypoints, 'follow_waypoints')
         self._status_pub = self.create_publisher(String, 'waypoint/status', LATCHED)
@@ -64,6 +65,7 @@ class WaypointRunner(Node):
         self.create_subscription(Int32MultiArray, 'waypoint/stops', self._on_stops, LATCHED)
         self.create_subscription(Empty, 'waypoint/start', self._on_start, 10)
         self.create_subscription(Empty, 'waypoint/resume', self._on_resume, 10)
+        self.create_subscription(Empty, 'waypoint/cancel', self._on_cancel, 10)
         self._report('Waiting for a route')
 
     def _report(self, status: str) -> None:
@@ -101,6 +103,16 @@ class WaypointRunner(Node):
             return
         self._send_segment()
 
+    def _on_cancel(self, _msg: Empty) -> None:
+        if self._following:
+            # action の取消より先に成功が返っても、再開待ちには戻さない。
+            if not self._cancel_requested:
+                self._cancel_requested = True
+                self._report('Cancel requested for the tour')
+        elif self._next > 0:
+            self._next = 0
+            self._report('Canceled paused tour')
+
     def _send_segment(self) -> None:
         if not self._route:
             self._report('Error: no route received')
@@ -120,6 +132,7 @@ class WaypointRunner(Node):
         for pose in goal.poses:
             pose.header.stamp = stamp
         self._following = True
+        self._cancel_requested = False
         self._feedback_index = None
         self._report(f'Sending waypoints {self._next}-{end}')
         self._client.send_goal_async(goal, feedback_callback=self._on_feedback) \
@@ -147,6 +160,9 @@ class WaypointRunner(Node):
         start, end = self._segment
         self._following = False
         self._next = 0
+        if self._cancel_requested and response.status == GoalStatus.STATUS_SUCCEEDED:
+            self._report(f'Canceled tour after waypoints {start}-{end}{suffix}')
+            return
         # 走っているあいだに順路が差し替わったら、区間の番号は新しい順路を指さない。
         if (response.status == GoalStatus.STATUS_SUCCEEDED
                 and self._segment_key == self._route_key and end + 1 < len(self._route)):

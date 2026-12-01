@@ -120,6 +120,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::Int32MultiArray>::SharedPtr stops_publisher_;
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr start_publisher_;
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr resume_publisher_;
+  rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr cancel_publisher_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_subscription_;
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr next_subscription_;
   // 取り消しは action クライアントではなくキャンセルサービスへ直接出す。
