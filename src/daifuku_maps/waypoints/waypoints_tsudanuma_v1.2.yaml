@@ -32,8 +32,8 @@ waypoints:
       w: 0.6898
   - name: waypoint_3
     position:
-      x: 90.7896
-      y: 35.2888
+      x: 89.99
+      y: 34.389
       z: 0
     orientation:
       x: 0
