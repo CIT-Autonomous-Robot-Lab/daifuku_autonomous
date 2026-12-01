@@ -160,7 +160,7 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
   地図固有の既知事項は[地図の説明](src/daifuku_maps/maps/tsudanuma/README.md)に従います。
 - 停止点の区切りと再開は機体側の `waypoint_runner`（`daifuku_navigation`）が持ちます。
   走行中に RViz の PC を外す運用があるため、パネルへ巡回の状態を戻しません。
-  パネルとは `/waypoint/{route,stops,start,resume,status,next}` でつなぎます。
+  パネルとは `/waypoint/{route,stops,start,resume,cancel,status,next}` でつなぎます。
 - RViz に `Navigation 2` パネルを足しません。順路の表示は `/waypoint/route` の Path、
   点の表示は `/waypoint/markers` です。
   `2D Goal Pose` は `/waypoint/pose` への点追加、単発移動は `Nav2 Goal` を使います。

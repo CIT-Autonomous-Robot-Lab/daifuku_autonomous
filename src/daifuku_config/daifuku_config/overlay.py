@@ -58,19 +58,17 @@ class _UniqueKeyLoader(yaml.SafeLoader):
             if key_node.tag == 'tag:yaml.org,2002:merge':
                 continue
             key = self.construct_object(key_node)
-            try:
-                duplicate = key in keys
-                keys.add(key)
-            except TypeError as err:
+            if not isinstance(key, str):
                 raise yaml.constructor.ConstructorError(
                     'while constructing a mapping', node.start_mark,
-                    'found unhashable key', key_node.start_mark,
-                ) from err
-            if duplicate:
+                    f'mapping key must be a string: {key!r}', key_node.start_mark,
+                )
+            if key in keys:
                 raise yaml.constructor.ConstructorError(
                     'while constructing a mapping', node.start_mark,
                     f'found duplicate key {key!r}', key_node.start_mark,
                 )
+            keys.add(key)
         self._validated_mappings.add(node)
         super().flatten_mapping(node)
 

@@ -266,16 +266,16 @@ class ElevationFilter(Node):
             x, y, z = matrix @ np.array([x, y, z])
         radius = np.hypot(x, y)
 
-        # Compared as slopes rather than angles: no atan2 per point, and
-        # NaN coordinates compare false, so they drop out here the same way
-        # pointcloud_to_laserscan would drop them.
-        keep = np.isfinite(z)
+        # Drop invalid coordinates even with no elevation limit, before marking
+        # the compacted point cloud as dense.
+        keep = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
         if self._box_enabled:
             # The box follows the sensor, even when elevation uses gravity axes.
             inside_box = np.ones(keep.shape, dtype=bool)
             for axis, lower, upper in zip(('x', 'y', 'z'), self._box_min, self._box_max):
                 inside_box &= (points[axis] >= lower) & (points[axis] <= upper)
             keep &= ~inside_box
+        # Compare slopes rather than computing atan2 per point.
         if self._far_range > 0:
             floor = np.where(
                 radius > self._far_range, self._far_min_slope,

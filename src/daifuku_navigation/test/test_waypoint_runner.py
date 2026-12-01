@@ -15,13 +15,16 @@
 import importlib.util
 from pathlib import Path
 import time
+from typing import Callable
 
 from geometry_msgs.msg import PoseStamped
+from nav2_msgs import msg as nav2_msg
 from nav2_msgs.action import FollowWaypoints
 from nav_msgs.msg import Path as Route
 import pytest
 import rclpy
-from rclpy.action import ActionServer
+from rclpy.action import ActionServer, GoalResponse
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.task import Future
@@ -54,9 +57,14 @@ class Harness(Node):
         self.goals = []
         self.hold = False
         self.release = Future()
+        self.goal_response: Future | None = None
+        self.goal_pending = False
+        self.missed_index: int | None = None
         self.status = ''
         self.next = None
-        ActionServer(self, FollowWaypoints, 'follow_waypoints', self._execute)
+        ActionServer(self, FollowWaypoints, 'follow_waypoints', self._execute,
+                     goal_callback=self._accept_goal,
+                     callback_group=MutuallyExclusiveCallbackGroup())
         self.route_pub = self.create_publisher(Route, 'waypoint/route', LATCHED)
         self.stops_pub = self.create_publisher(Int32MultiArray, 'waypoint/stops', LATCHED)
         self.start_pub = self.create_publisher(Empty, 'waypoint/start', 10)
@@ -69,7 +77,23 @@ class Harness(Node):
         if self.hold:
             await self.release
         goal_handle.succeed()
-        return FollowWaypoints.Result()
+        result = FollowWaypoints.Result()
+        if self.missed_index is not None:
+            field_type = result.get_fields_and_field_types()['missed_waypoints']
+            if 'WaypointStatus' in field_type:
+                result.missed_waypoints = [
+                    nav2_msg.WaypointStatus(waypoint_index=self.missed_index)]
+            elif 'MissedWaypoint' in field_type:
+                result.missed_waypoints = [nav2_msg.MissedWaypoint(index=self.missed_index)]
+            else:
+                result.missed_waypoints = [self.missed_index]
+        return result
+
+    async def _accept_goal(self, _goal: FollowWaypoints.Goal) -> GoalResponse:
+        if self.goal_response is None:
+            return GoalResponse.ACCEPT
+        self.goal_pending = True
+        return await self.goal_response
 
     def _on_status(self, msg):
         self.status = msg.data
@@ -126,6 +150,33 @@ def test_stop_waypoint_pauses_and_resume_alone_continues(system):
     assert harness.goals == [[0.0, 1.0], [2.0, 3.0]]
 
 
+@pytest.mark.parametrize(('missed_index', 'resumable'), [(1, False), (0, True)])
+def test_only_reaching_the_stop_waypoint_allows_resume(
+    system: tuple[
+        runner_module.WaypointRunner, Harness, Callable[[Callable[[], bool], str], None],
+    ],
+    missed_index: int,
+    resumable: bool,
+) -> None:
+    _, harness, spin_until = system
+    harness.hold = True
+    harness.missed_index = missed_index
+    harness.start_pub.publish(Empty())
+    spin_until(lambda: harness.next == -1 and bool(harness.goals), 'segment in flight')
+    harness.release.set_result(None)
+    spin_until(lambda: harness.next != -1, 'segment finished')
+    assert harness.next == (2 if resumable else 0)
+
+    harness.missed_index = None
+    harness.resume_pub.publish(Empty())
+    if resumable:
+        spin_until(lambda: len(harness.goals) == 2, 'resumed segment')
+        assert harness.goals == [[0.0, 1.0], [2.0, 3.0]]
+    else:
+        spin_until(lambda: 'resume ignored' in harness.status, 'rejected resume')
+        assert harness.goals == [[0.0, 1.0]]
+
+
 def test_same_route_again_keeps_the_pause_but_a_new_route_drops_it(system):
     runner, harness, spin_until = system
     stopped_at_first_stop(harness, spin_until)
@@ -154,4 +205,63 @@ def test_resume_while_following_is_ignored(system):
     spin_until(lambda: harness.status == 'Already following - resume ignored', 'ignored')
     harness.release.set_result(None)
     spin_until(lambda: harness.next == 2, 'pause after release')
+    assert harness.goals == [[0.0, 1.0]]
+
+
+@pytest.mark.parametrize('result_still_pending', [False, True], ids=['paused', 'result-race'])
+def test_cancel_prevents_resuming_the_tour(
+    system: tuple[
+        runner_module.WaypointRunner, Harness, Callable[[Callable[[], bool], str], None],
+    ],
+    result_still_pending: bool,
+) -> None:
+    _, harness, spin_until = system
+    cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
+    if result_still_pending:
+        harness.hold = True
+        harness.start_pub.publish(Empty())
+        spin_until(lambda: harness.next == -1 and bool(harness.goals), 'segment in flight')
+    else:
+        stopped_at_first_stop(harness, spin_until)
+
+    spin_until(lambda: cancel.get_subscription_count() > 0, 'runner accepts tour cancellation')
+    cancel.publish(Empty())
+    if result_still_pending:
+        # action の取消が成功結果に間に合わなかった場合を再現する。
+        spin_until(lambda: harness.status.startswith('Cancel requested'), 'cancel received')
+        harness.release.set_result(None)
+        spin_until(lambda: harness.next != -1, 'segment result')
+    else:
+        spin_until(lambda: harness.next == 0, 'paused tour canceled')
+    assert harness.next == 0
+
+    harness.resume_pub.publish(Empty())
+    spin_until(lambda: 'resume ignored' in harness.status, 'rejected resume')
+    assert harness.goals == [[0.0, 1.0]]
+
+
+def test_cancel_clears_resume_even_if_pending_goal_is_rejected(
+    system: tuple[
+        runner_module.WaypointRunner, Harness, Callable[[Callable[[], bool], str], None],
+    ],
+) -> None:
+    _, harness, spin_until = system
+    stopped_at_first_stop(harness, spin_until)
+    cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
+    spin_until(lambda: cancel.get_subscription_count() > 0, 'runner accepts tour cancellation')
+    response = Future()
+    harness.goal_response = response
+    harness.resume_pub.publish(Empty())
+    spin_until(lambda: harness.goal_pending and harness.next == -1, 'goal response pending')
+
+    cancel.publish(Empty())
+    spin_until(lambda: harness.status.startswith('Cancel requested'), 'cancel received')
+    response.set_result(GoalResponse.REJECT)
+    spin_until(lambda: harness.next != -1 and 'goal was rejected' in harness.status,
+               'goal rejected')
+    assert harness.next == 0
+
+    harness.goal_response = None
+    harness.resume_pub.publish(Empty())
+    spin_until(lambda: 'resume ignored' in harness.status, 'rejected resume')
     assert harness.goals == [[0.0, 1.0]]

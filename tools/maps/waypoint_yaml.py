@@ -80,7 +80,7 @@ def load_waypoint_document(path):
                 float(orientation['z']),
                 float(orientation['w']),
             )
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, OverflowError, TypeError, ValueError) as exc:
             raise ValueError('waypoint %d: %s' % (index, exc)) from exc
         _validate_pose(index, xyz, quat)
         poses.append((xyz, quat))
@@ -91,7 +91,7 @@ def _validate_pose(index, xyz, quat):
     """有限でない座標と、長さが 0 のクォータニオンを弾く (パネルと同じ判定)."""
     if not all(math.isfinite(v) for v in xyz):
         raise ValueError('waypoint %d: position is not finite' % index)
-    norm_squared = quat[0] ** 2 + quat[1] ** 2 + quat[2] ** 2 + quat[3] ** 2
+    norm_squared = sum(value * value for value in quat)
     if not math.isfinite(norm_squared) or norm_squared < 1e-12:
         raise ValueError(
             'waypoint %d: orientation is not a usable quaternion' % index

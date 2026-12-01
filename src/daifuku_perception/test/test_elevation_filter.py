@@ -185,6 +185,40 @@ def test_organized_cloud_preserves_points_across_row_padding(
         rclpy.shutdown()
 
 
+def test_open_elevation_band_removes_nonfinite_coordinates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    specification = importlib.util.spec_from_file_location(
+        'tested_dense_elevation', Path(__file__).resolve().parents[1] / 'src/elevation_filter.py',
+    )
+    assert specification is not None and specification.loader is not None
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    rclpy.init()
+    node = module.ElevationFilter()
+    captured: list[PointCloud2] = []
+    monkeypatch.setattr(node, '_publisher', SimpleNamespace(publish=captured.append))
+    valid = struct.pack('<fff', 1.0, 2.0, 3.0)
+    cloud = PointCloud2(
+        height=1, width=4, point_step=12, row_step=48,
+        fields=[PointField(name=name, offset=4 * index, datatype=PointField.FLOAT32, count=1)
+                for index, name in enumerate(('x', 'y', 'z'))],
+        data=valid + b''.join(struct.pack('<fff', *point) for point in (
+            (math.nan, 2.0, 3.0), (1.0, math.inf, 3.0), (1.0, 2.0, -math.inf),
+        )),
+    )
+    try:
+        node._callback(cloud)
+
+        output, = captured
+        assert output.is_dense
+        assert output.width == 1
+        assert bytes(output.data) == valid
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
 @pytest.mark.parametrize('deferred,superseded', [(False, False), (True, False), (True, True)])
 def test_elevation_uses_acquisition_rotation_without_translating_points(
     deferred: bool, superseded: bool, monkeypatch: pytest.MonkeyPatch,

@@ -56,6 +56,7 @@ class WaypointRunner(Node):
         self._segment = (0, 0)
         self._segment_key: tuple | None = None
         self._following = False
+        self._cancel_requested = False
         self._feedback_index: int | None = None
         self._client = ActionClient(self, FollowWaypoints, 'follow_waypoints')
         self._status_pub = self.create_publisher(String, 'waypoint/status', LATCHED)
@@ -64,6 +65,7 @@ class WaypointRunner(Node):
         self.create_subscription(Int32MultiArray, 'waypoint/stops', self._on_stops, LATCHED)
         self.create_subscription(Empty, 'waypoint/start', self._on_start, 10)
         self.create_subscription(Empty, 'waypoint/resume', self._on_resume, 10)
+        self.create_subscription(Empty, 'waypoint/cancel', self._on_cancel, 10)
         self._report('Waiting for a route')
 
     def _report(self, status: str) -> None:
@@ -101,6 +103,17 @@ class WaypointRunner(Node):
             return
         self._send_segment()
 
+    def _on_cancel(self, _msg: Empty) -> None:
+        if self._following:
+            # action の成否に関わらず、取消時点で再開待ちを解除する。
+            if not self._cancel_requested:
+                self._cancel_requested = True
+                self._next = 0
+                self._report('Cancel requested for the tour')
+        elif self._next > 0:
+            self._next = 0
+            self._report('Canceled paused tour')
+
     def _send_segment(self) -> None:
         if not self._route:
             self._report('Error: no route received')
@@ -108,8 +121,7 @@ class WaypointRunner(Node):
         if not self._client.server_is_ready():
             self._report('Error: follow_waypoints action server is unavailable')
             return
-        # 停止点で区切る。止まるのは区間の終わりにゴールが SUCCEEDED で返るからで、
-        # vi_planner 側には停止の概念を持たせていない。
+        # 停止点で区切る。vi_planner 側には停止点の概念を持たせていない。
         end = self._next
         while end + 1 < len(self._route) and end not in self._stops:
             end += 1
@@ -121,6 +133,7 @@ class WaypointRunner(Node):
         for pose in goal.poses:
             pose.header.stamp = stamp
         self._following = True
+        self._cancel_requested = False
         self._feedback_index = None
         self._report(f'Sending waypoints {self._next}-{end}')
         self._client.send_goal_async(goal, feedback_callback=self._on_feedback) \
@@ -143,17 +156,25 @@ class WaypointRunner(Node):
 
     def _on_result(self, future) -> None:
         response = future.result()
-        missed = len(response.result.missed_waypoints)
-        suffix = f' ({missed} waypoint(s) missed)' if missed else ''
+        missed = response.result.missed_waypoints
+        suffix = f' ({len(missed)} waypoint(s) missed)' if missed else ''
         start, end = self._segment
         self._following = False
+        self._next = 0
+        if self._cancel_requested and response.status == GoalStatus.STATUS_SUCCEEDED:
+            self._report(f'Canceled tour after waypoints {start}-{end}{suffix}')
+            return
         # 走っているあいだに順路が差し替わったら、区間の番号は新しい順路を指さない。
         if (response.status == GoalStatus.STATUS_SUCCEEDED
                 and self._segment_key == self._route_key and end + 1 < len(self._route)):
+            # SUCCEEDED でも未到達の点があり得る。番号は区間内で、ROS 版ごとに型が異なる。
+            if any(getattr(point, 'waypoint_index', getattr(point, 'index', point)) == end - start
+                   for point in missed):
+                self._report(f'Failed to reach stop waypoint {end}{suffix}')
+                return
             self._next = end + 1
             self._report(f'Stopped at waypoint {end} - press Resume (B) to continue{suffix}')
             return
-        self._next = 0
         text = {
             GoalStatus.STATUS_SUCCEEDED: 'Succeeded',
             GoalStatus.STATUS_CANCELED: 'Canceled',
