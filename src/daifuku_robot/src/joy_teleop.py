@@ -142,7 +142,6 @@ import time
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from geometry_msgs.msg import Twist
-from raspimouse_msgs.msg import Leds
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_action_status_default, QoSProfile
@@ -292,6 +291,9 @@ class JoyTeleop(Node):
         # 変化時と 1 秒ごとの両方で出す (_publish_state と同じ枝)。
         self._leds_pub = None
         if bool(value('leds')):
+            from raspimouse_msgs.msg import Leds
+
+            self._leds_message = Leds
             self._leds_pub = self.create_publisher(Leds, 'leds', 10)
 
         self._motor_service = value('motor_power_service')
@@ -514,7 +516,7 @@ class JoyTeleop(Node):
         self._leds = state
         self._leds_at = now
         self._leds_pub.publish(
-            Leds(led0=state[0], led1=state[1], led2=state[2], led3=state[3])
+            self._leds_message(led0=state[0], led1=state[1], led2=state[2], led3=state[3])
         )
 
     # ── モータ電源 ──────────────────────────────────────────────────────
@@ -627,7 +629,7 @@ class JoyTeleop(Node):
             pass
         if self._leds_pub is not None:
             try:
-                self._leds_pub.publish(Leds())
+                self._leds_pub.publish(self._leds_message())
             except Exception:  # noqa: BLE001 - 同上
                 pass
         if self._buzzer_pub is None:
