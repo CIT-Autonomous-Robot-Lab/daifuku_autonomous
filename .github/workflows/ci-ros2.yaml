@@ -15,7 +15,7 @@ jobs:
       PKGS_PY: src/daifuku_config src/daifuku_bringup src/daifuku_robot src/daifuku_perception src/daifuku_localization src/daifuku_navigation src/daifuku_mapping src/daifuku_rqt src/raspicat_driver
       PKGS_CMAKE: src/daifuku_config src/daifuku_bringup src/daifuku_robot src/daifuku_perception src/daifuku_localization src/daifuku_navigation src/daifuku_mapping src/daifuku_maps src/daifuku_waypoint_manager
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: linter を入れる
         run: |
           apt-get update
@@ -51,7 +51,7 @@ jobs:
       PIP_BREAK_SYSTEM_PACKAGES: "1"
       PACKAGES: daifuku_config daifuku_maps daifuku_perception daifuku_localization daifuku_navigation daifuku_mapping raspicat_driver daifuku_robot daifuku_bringup
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: 構成テストの依存を入れる
         run: |
           apt-get update
@@ -62,7 +62,8 @@ jobs:
             "ros-${ROS_DISTRO}-ament-cmake-flake8" "ros-${ROS_DISTRO}-ament-cmake-lint-cmake" \
             "ros-${ROS_DISTRO}-ament-cmake-xmllint" "ros-${ROS_DISTRO}-launch-testing" \
             "ros-${ROS_DISTRO}-launch-testing-ament-cmake" "ros-${ROS_DISTRO}-nav2-common" "ros-${ROS_DISTRO}-nav2-msgs" \
-            "ros-${ROS_DISTRO}-diagnostic-updater" "ros-${ROS_DISTRO}-tf2-ros"
+            "ros-${ROS_DISTRO}-diagnostic-updater" "ros-${ROS_DISTRO}-tf2-ros" \
+            "ros-${ROS_DISTRO}-robot-localization"
           pip3 install colcon-cargo colcon-ros-cargo
       - name: Git LFS の地図を取得する
         run: git -c safe.directory="$GITHUB_WORKSPACE" lfs pull

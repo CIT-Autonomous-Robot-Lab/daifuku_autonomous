@@ -40,6 +40,8 @@ if(BUILD_TESTING)
   find_package(launch_testing_ament_cmake REQUIRED)
   add_launch_test(test/test_imu_throttle_launch.py TIMEOUT 60
     ENV ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1)
+  add_launch_test(test/test_mid360_recovery_launch.py TIMEOUT 45
+    ENV ROS_DOMAIN_ID=78 ROS_LOCALHOST_ONLY=1)
 endif()
 
 ament_package()
