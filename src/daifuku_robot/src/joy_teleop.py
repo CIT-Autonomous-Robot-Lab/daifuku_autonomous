@@ -137,14 +137,18 @@ driver:=raspimouse) はこのキーを持たず、いつ止まるかは**未確�
 """
 
 import os
+import signal
 import sys
 import time
+from types import FrameType
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from geometry_msgs.msg import Twist
 import rclpy
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_action_status_default, QoSProfile
+from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Bool, Empty, Int16
 from std_srvs.srv import SetBool
@@ -623,13 +627,16 @@ class JoyTeleop(Node):
         LED も同じで、消さずに落ちると**最後のモードを主張したまま点きっぱなしに
         なる** (音が鳴り止むのと違い、点いた LED は状態の断定として読まれる)。
         """
+        ack_timeout = Duration(seconds=0.1)
         try:
             self._cmd_pub.publish(Twist())
+            self._cmd_pub.wait_for_all_acked(ack_timeout)
         except Exception:  # noqa: BLE001 - 落ちる途中なので何が来ても握る
             pass
         if self._leds_pub is not None:
             try:
                 self._leds_pub.publish(self._leds_message())
+                self._leds_pub.wait_for_all_acked(ack_timeout)
             except Exception:  # noqa: BLE001 - 同上
                 pass
         if self._buzzer_pub is None:
@@ -639,17 +646,26 @@ class JoyTeleop(Node):
             message = Int16()
             message.data = 0
             self._buzzer_pub.publish(message)
+            self._buzzer_pub.wait_for_all_acked(ack_timeout)
         except Exception:  # noqa: BLE001 - 同上
             pass
 
 
-def main():
-    rclpy.init()
+def main() -> None:
+    stop_requested = False
+
+    def request_stop(_signum: int, _frame: FrameType | None) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+
+    # ROS の既定ハンドラは先に context を閉じるので、最後の停止指令を送れない。
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = JoyTeleop()
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+        while not stop_requested and rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.1)
     finally:
         node.stop()
         node.destroy_node()

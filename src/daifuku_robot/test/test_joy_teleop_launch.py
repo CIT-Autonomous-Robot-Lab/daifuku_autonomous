@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import math
+import os
+import signal
 import time
 import unittest
 
@@ -21,27 +23,30 @@ from geometry_msgs.msg import Twist
 from launch import LaunchDescription
 from launch_ros.actions import Node
 import launch_testing.actions
+import launch_testing.util
 import pytest
 import rclpy
 from sensor_msgs.msg import Joy
 
 
 @pytest.mark.launch_test
-def generate_test_description() -> LaunchDescription:
+def generate_test_description() -> tuple[LaunchDescription, dict[str, Node]]:
     params = get_package_share_directory('daifuku_config') + '/robot/robot/joy_teleop.yaml'
+    teleop = Node(
+        package='daifuku_robot', executable='joy_teleop.py',
+        parameters=[params, {'hold_seconds': 0.15, 'buzzer': False, 'leds': False}],
+        remappings=[('joy', '/dpad_test/joy'), ('cmd_vel_teleop', '/dpad_test/cmd_vel')],
+    )
     return LaunchDescription([
-        Node(
-            package='daifuku_robot', executable='joy_teleop.py',
-            parameters=[params, {'hold_seconds': 0.15, 'buzzer': False, 'leds': False}],
-            remappings=[('joy', '/dpad_test/joy'), ('cmd_vel_teleop', '/dpad_test/cmd_vel')],
-        ),
+        teleop,
+        launch_testing.util.KeepAliveProc(),
         launch_testing.actions.ReadyToTest(),
-    ])
+    ]), {'teleop': teleop}
 
 
 class TestJoyTeleop(unittest.TestCase):
 
-    def test_teleop_speed_with_sticks_boost_and_dpad(self) -> None:
+    def test_teleop_speed_with_sticks_boost_and_dpad(self, teleop: Node) -> None:
         rclpy.init()
         node = rclpy.create_node('dpad_test')
         publisher = node.create_publisher(Joy, '/dpad_test/joy', 10)
@@ -50,7 +55,7 @@ class TestJoyTeleop(unittest.TestCase):
         joy = Joy(axes=[0.0] * 6, buttons=[0] * 15)
         timer = node.create_timer(0.05, lambda: publisher.publish(joy))
 
-        def wait_for_velocity(expected: tuple[float, float]) -> None:
+        def wait_for_velocity(expected: tuple[float, float], *, samples: int = 3) -> None:
             received.clear()
             deadline = time.monotonic() + 3.0
             consecutive = 0
@@ -61,7 +66,7 @@ class TestJoyTeleop(unittest.TestCase):
                     actual = (last.linear.x, last.angular.z)
                     if all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(actual, expected)):
                         consecutive += 1
-                        if consecutive == 3:
+                        if consecutive == samples:
                             return
                     else:
                         consecutive = 0
@@ -99,6 +104,11 @@ class TestJoyTeleop(unittest.TestCase):
             wait_for_velocity((0.8, 0.0))
             timer.cancel()  # /joy の受信断でも停止する
             wait_for_velocity((0.0, 0.0))
+
+            timer.reset()
+            wait_for_velocity((0.8, 0.0))
+            os.kill(teleop.process_details['pid'], signal.SIGINT)
+            wait_for_velocity((0.0, 0.0), samples=1)  # 終了時に一度だけ出す停止指令
         finally:
             node.destroy_node()
             rclpy.shutdown()
