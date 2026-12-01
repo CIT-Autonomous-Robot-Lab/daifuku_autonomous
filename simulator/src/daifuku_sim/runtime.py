@@ -152,11 +152,17 @@ class ContainerRuntime:
         return _ProcessHandle(process, stream)
 
     def remove(self, name: str) -> None:
-        if name in self.names(name):
-            self._run(['rm', '--force', name], timeout=60)
+        if name not in self.names(name):
+            return
+        result = self._run(['rm', '--force', name], timeout=60)
+        # --rm containers may exit on their own between listing and removal.
+        if result.returncode and name in self.names(name):
+            raise RuntimeError(f'removing container {name}: {result.stdout}{result.stderr}')
 
     def names(self, prefix: str) -> list[str]:
         result = self._run(['ps', '--all', '--filter', f'name={prefix}', '--format', '{{.Names}}'])
+        if result.returncode:
+            raise RuntimeError(f'listing containers for {prefix}: {result.stdout}{result.stderr}')
         return [line.strip() for line in result.stdout.splitlines() if line.strip().startswith(prefix)]
 
 

@@ -14,10 +14,12 @@
 """The shared process supervisor stops its owned child through standard input."""
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
-from daifuku_sim.runtime import start_session
+from daifuku_sim.runtime import ContainerRuntime, start_session
+import pytest
 
 
 def test_session_delivers_stop_and_environment_to_owned_process(tmp_path: Path) -> None:
@@ -54,3 +56,38 @@ def test_session_wait_observes_real_child_exit_without_stopping_it(tmp_path: Pat
     # Then: natural completion and its output are preserved.
     assert code == 0
     assert log.read_text(encoding="utf-8").strip() == "CHILD_DONE"
+
+
+def test_container_listing_error_is_not_an_empty_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = ContainerRuntime('docker')
+
+    def run(args: list[str], timeout: float = 120) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 1, '', 'daemon unavailable')
+
+    monkeypatch.setattr(runtime, '_run', run)
+    with pytest.raises(RuntimeError, match='daemon unavailable'):
+        runtime.names('owned-container')
+
+
+@pytest.mark.parametrize('still_exists', [True, False])
+def test_failed_remove_only_succeeds_if_container_has_gone(
+    monkeypatch: pytest.MonkeyPatch, still_exists: bool,
+) -> None:
+    runtime = ContainerRuntime('docker')
+    removal_attempted = False
+
+    def run(args: list[str], timeout: float = 120) -> subprocess.CompletedProcess[str]:
+        nonlocal removal_attempted
+        if args[0] == 'rm':
+            removal_attempted = True
+            return subprocess.CompletedProcess(args, 1, '', 'remove failed')
+        names = 'owned-container\n' if still_exists or not removal_attempted else ''
+        return subprocess.CompletedProcess(args, 0, names, '')
+
+    monkeypatch.setattr(runtime, '_run', run)
+    if still_exists:
+        with pytest.raises(RuntimeError, match='remove failed'):
+            runtime.remove('owned-container')
+    else:
+        runtime.remove('owned-container')
+    assert removal_attempted
