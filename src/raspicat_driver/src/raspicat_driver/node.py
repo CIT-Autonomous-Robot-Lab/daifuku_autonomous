@@ -520,11 +520,15 @@ class RaspicatDriver(LifecycleNode):
     # -- motor path (motor callback group) ---------------------------------
 
     def _on_cmd_vel(self, msg):
+        linear, angular = msg.linear.x, msg.angular.z
+        # Do not let non-finite input turn into maximum frequency when clamped.
+        if not (math.isfinite(linear) and math.isfinite(angular)):
+            linear = angular = 0.0
         with self._state_lock:
-            self._commanded = (msg.linear.x, msg.angular.z)
+            self._commanded = (linear, angular)
             self._last_cmd_time = time.monotonic()
             self._watchdog_tripped = False
-        self._apply_velocity(msg.linear.x, msg.angular.z)
+        self._apply_velocity(linear, angular)
 
     def _apply_velocity(self, linear, angular):
         radius = self._wheel_diameter / 2.0
@@ -621,14 +625,16 @@ class RaspicatDriver(LifecycleNode):
                         continue
                 self._last_frequency[side] = 0.0
 
-    def _set_motor_power(self, enabled):
+    def _set_motor_power(self, enabled: bool) -> bool:
         if self._hardware.gpio is None:
-            return
+            return False
         try:
             self._hardware.gpio.set_value(MOTOR_ENABLE, 1 if enabled else 0)
         except OSError as exc:
             self.get_logger().error('motor enable write failed: %s' % exc)
-            return
+            if not enabled:
+                self._stop_motors()
+            return False
         self._motor_power = bool(enabled)
         if self._motor_power_pub is not None:
             self._motor_power_pub.publish(Bool(data=self._motor_power))
@@ -638,11 +644,16 @@ class RaspicatDriver(LifecycleNode):
         else:
             self._stop_motors()
         self.get_logger().info('motors %s' % ('on' if enabled else 'off'))
+        return True
 
-    def _on_motor_power(self, request, response):
-        self._set_motor_power(request.data)
-        response.success = True
-        response.message = 'Motors are on' if request.data else 'Motors are off'
+    def _on_motor_power(
+        self, request: SetBool.Request, response: SetBool.Response,
+    ) -> SetBool.Response:
+        state = 'on' if request.data else 'off'
+        response.success = self._set_motor_power(request.data)
+        response.message = (
+            f'Motors are {state}' if response.success else f'Failed to turn motors {state}'
+        )
         return response
 
     def _check_watchdog(self):
