@@ -140,6 +140,13 @@ def check_contract():
         "  orientation: {x: 0.0, y: 0.0, z: 0.0, w: 0.0}\n",
         "quaternion",
     )
+    ok &= _must_fail(
+        "frame_id: map\n"
+        "waypoints:\n"
+        "- position: {x: 0.0, y: 0.0}\n"
+        "  orientation: {x: 0.0, y: 0.0, z: 0.0, w: 1.0e+200}\n",
+        "quaternion",
+    )
     # 有限な非単位クォータニオンは通る (正規化は読み手の仕事ではない)。
     path = _write(
         "frame_id: map\n"
