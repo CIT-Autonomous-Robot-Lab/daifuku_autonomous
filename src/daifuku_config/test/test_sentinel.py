@@ -90,9 +90,14 @@ def test_moving_robot_waits_until_stationary(sentinel, monkeypatch):
     assert node.exit_requested
 
 
-def test_invalid_selected_file_prevents_restart(sentinel):
+@pytest.mark.parametrize('invalid_yaml', [
+    'node: [',
+    'node:\n  ros__parameters:\n    value: 3\n    1: 2\n',
+    '1:\n  ros__parameters:\n    value: 3\n',
+])
+def test_invalid_selected_file_prevents_restart(sentinel, invalid_yaml: str) -> None:
     node, path = sentinel
-    path.write_text('node: [', encoding='utf-8')
+    path.write_text(invalid_yaml, encoding='utf-8')
     node._poll()
     assert not node.exit_requested
 
