@@ -52,6 +52,7 @@ class YawRig:
         self.command: Twist | None = None
         self.joy = Joy(axes=[0.0] * 6, buttons=[0] * 15)
         self.yaw = math.pi - 0.04
+        self.yaw_goal: float | None = None
         self.rate = 0.0
         self.send_imu = True
         self.send_odom = True
@@ -63,7 +64,14 @@ class YawRig:
 
     def publish_inputs(self) -> None:
         now = time.monotonic()
-        self.yaw = math.remainder(self.yaw + self.rate * (now - self.last_time), math.tau)
+        step = self.rate * (now - self.last_time)
+        goal = self.yaw_goal
+        if goal is not None and abs(math.remainder(goal - self.yaw, math.tau)) <= abs(step):
+            self.yaw = goal
+            self.rate = 0.0
+            self.yaw_goal = None
+        else:
+            self.yaw = math.remainder(self.yaw + step, math.tau)
         self.last_time = now
         stamp = self.node.get_clock().now().to_msg()
         self.joy_pub.publish(self.joy)
@@ -134,4 +142,24 @@ class TestJoyYaw(unittest.TestCase):
         self.rig.expect(
             lambda cmd: cmd.linear.x == 0.0 and cmd.angular.z == 0.0,
             '十字キー上下同時の停止',
+        )
+
+    def test_dpad_heading_hold_retains_reference_through_saturation(self) -> None:
+        self.rig.joy.buttons[11] = 1
+        self.rig.expect(
+            lambda cmd: abs(cmd.linear.x - 0.8) < 1e-6 and cmd.angular.z == 0.0,
+            '十字キー走行と初期方位での旋回ゼロ',
+        )
+        initial_yaw = self.rig.yaw
+        self.rig.yaw_goal = math.remainder(initial_yaw + 0.5, math.tau)
+        self.rig.rate = 0.5
+        self.rig.expect(
+            lambda cmd: self.rig.yaw_goal is None and abs(cmd.angular.z + 0.2) < 1e-6,
+            '方位ずれ 0.5 rad で補正が上限に達する',
+        )
+        self.rig.yaw_goal = initial_yaw
+        self.rig.rate = -0.5
+        self.rig.expect(
+            lambda cmd: self.rig.yaw_goal is None and abs(cmd.angular.z) < 1e-6,
+            '十字キーを離さず元の方位に戻ったときの旋回ゼロ',
         )

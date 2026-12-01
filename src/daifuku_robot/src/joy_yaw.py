@@ -106,10 +106,12 @@ class YawTracking:
 
         error = math.remainder(self._reference + rate * dt - yaw, math.tau)
         correction = max(-MAX_CORRECTION, min(GAIN * error, MAX_CORRECTION))
-        # 飽和中に目標だけ進ませない。スティックを戻したら現在方位からやり直す。
+        if rate == 0.0:
+            # 方位保持中は、補正が飽和しても最初に保持した方位を変えない。
+            return correction
+
+        # 旋回入力中は、飽和中に目標だけ進ませない。
         self._reference = yaw + correction / GAIN
         if rate > 0.0:
             return max(0.0, rate + correction)
-        if rate < 0.0:
-            return min(0.0, rate + correction)
-        return correction
+        return min(0.0, rate + correction)
