@@ -29,6 +29,7 @@ endforeach()
 install(FILES
   src/joy_buttons.py
   src/joy_motor.py
+  src/joy_yaw.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -38,6 +39,10 @@ if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
   find_package(launch_testing_ament_cmake REQUIRED)
+  add_launch_test(test/test_joy_teleop_launch.py TIMEOUT 30
+    ENV ROS_DOMAIN_ID=79 ROS_LOCALHOST_ONLY=1)
+  add_launch_test(test/test_joy_yaw_launch.py TIMEOUT 30
+    ENV ROS_DOMAIN_ID=80 ROS_LOCALHOST_ONLY=1)
   add_launch_test(test/test_imu_throttle_launch.py TIMEOUT 60
     ENV ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1)
   add_launch_test(test/test_mid360_recovery_launch.py TIMEOUT 45

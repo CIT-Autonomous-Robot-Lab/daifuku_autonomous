@@ -22,8 +22,9 @@ robot_bringup.launch.py が joy:=true (既定) のとき joy_node と一緒に�
 
   * STARTを長押し          … teleop の入/切をトグルする (ピロリ↑ / ピロリ↓)
   * BACKを長押し           … モータ電源の入/切をトグルする (ピロリピロリ↑ / ↓)
-  * RB を押している間      … ブースト (上限が linear_max_speed から boost へ上がる)
+  * RB / RT               … RB は最大、RT は引き量に応じてスティックの前後速度の上限を上げる
   * B (丸) を押す          … 停止点で止まっている巡回を再開する (/waypoint/resume)
+  * 十字キーの上下          … 前後を固定速度にし、旋回はスティックで操作
 
 左スティックで前後・旋回を操作し、右スティックの左右が不感帯を超えたときは
 旋回だけ右を優先する。後退入力中は旋回の向きを反転する。
@@ -131,10 +132,8 @@ driver:=raspimouse) はこのキーを持たず、いつ止まるかは**未確�
 そのまま周波数の段差にするため)、長押しの計測も捨てる (押しっぱなしのまま
 切れたのを長押しの成立として拾わないため)。即断したいときはモータ電源のほう。
 
-ボタンと軸の番号は **XInput (X モード)** のときのもの。DirectInput のパッドや、
-モード切り替えを持つ機種を D 側にしたものは総入れ替えになるので、パラメータで
-直すこと (`ros2 topic echo /joy` で押しながら確かめる)。左スティックと十字キーを
-入れ替えるモードを持つ機種もある。
+ボタンと軸の番号は joy の game_controller_node が使う SDL の共通配置。
+左スティックと十字キーを入れ替えるモードを持つ機種では、そのモードを切って使う。
 """
 
 import os
@@ -176,6 +175,7 @@ from joy_buttons import (  # noqa: E402
     TunePlayer,
 )
 from joy_motor import MotorPower  # noqa: E402
+from joy_yaw import YawTracking  # noqa: E402
 
 # 旋律の音の変わり目を拾う周期 [s]。一番短い音 (60 ms) の 1/6 で、publish するのは
 # 変わり目だけなのでトピックには乗らない。_tick と分けてあるのは、あちらが
@@ -190,22 +190,28 @@ class JoyTeleop(Node):
 
         self.declare_parameter('axis_linear', 1)
         self.declare_parameter('axis_angular', 0)
-        self.declare_parameter('axis_angular_right', 3)
+        self.declare_parameter('axis_angular_right', 2)
+        self.declare_parameter('axis_boost', 5)
+        self.declare_parameter('yaw_tracking', True)
         self.declare_parameter('deadzone', 0.15)
         self.declare_parameter('linear_min_speed', 0.1)
-        self.declare_parameter('linear_max_speed', 0.35)
-        self.declare_parameter('linear_boost_speed', 0.5)
-        self.declare_parameter('angular_min_speed', 0.3)
-        self.declare_parameter('angular_max_speed', 1.0)
-        self.declare_parameter('angular_boost_speed', 1.5)
+        self.declare_parameter('linear_max_speed', 0.8)
+        self.declare_parameter('linear_boost_speed', 1.2)
+        self.declare_parameter('dpad_forward_speed', 0.8)
+        self.declare_parameter('dpad_reverse_speed', 0.5)
+        self.declare_parameter('angular_min_speed', 0.4)
+        self.declare_parameter('angular_max_speed', 1.2)
+        self.declare_parameter('angular_boost_speed', 1.2)
         self.declare_parameter('linear_accel', 0.9)
         self.declare_parameter('linear_decel', 1.8)
         self.declare_parameter('angular_accel', 6.0)
         self.declare_parameter('angular_decel', 12.0)
-        self.declare_parameter('button_toggle', 7)
-        self.declare_parameter('button_motor', 6)
-        self.declare_parameter('button_boost', 5)
+        self.declare_parameter('button_toggle', 6)
+        self.declare_parameter('button_motor', 4)
+        self.declare_parameter('button_boost', 10)
         self.declare_parameter('button_resume', 1)
+        self.declare_parameter('button_dpad_up', 11)
+        self.declare_parameter('button_dpad_down', 12)
         self.declare_parameter('hold_seconds', 2.0)
         self.declare_parameter('publish_rate', 20.0)
         self.declare_parameter('joy_timeout', 0.5)
@@ -222,10 +228,13 @@ class JoyTeleop(Node):
         self._axis_linear = int(value('axis_linear'))
         self._axis_angular = int(value('axis_angular'))
         self._axis_angular_right = int(value('axis_angular_right'))
+        self._axis_boost = int(value('axis_boost'))
         self._deadzone = float(value('deadzone'))
         self._linear_min = float(value('linear_min_speed'))
         self._linear_max = float(value('linear_max_speed'))
         self._linear_boost = float(value('linear_boost_speed'))
+        self._dpad_forward = float(value('dpad_forward_speed'))
+        self._dpad_reverse = float(value('dpad_reverse_speed'))
         self._angular_min = float(value('angular_min_speed'))
         self._angular_max = float(value('angular_max_speed'))
         self._angular_boost = float(value('angular_boost_speed'))
@@ -233,10 +242,13 @@ class JoyTeleop(Node):
         # 不感帯の外側で min_speed に飛ぶ段差を持つので、そこも一緒に均される。
         self._linear_ramp = RateLimiter(value('linear_accel'), value('linear_decel'))
         self._angular_ramp = RateLimiter(value('angular_accel'), value('angular_decel'))
+        self._yaw_tracking = YawTracking(self) if bool(value('yaw_tracking')) else None
         self._button_toggle = int(value('button_toggle'))
         self._button_motor = int(value('button_motor'))
         self._button_boost = int(value('button_boost'))
         self._button_resume = int(value('button_resume'))
+        self._button_dpad_up = int(value('button_dpad_up'))
+        self._button_dpad_down = int(value('button_dpad_down'))
         self._joy_timeout = float(value('joy_timeout'))
         self._stop_tail = float(value('stop_tail'))
 
@@ -388,31 +400,49 @@ class JoyTeleop(Node):
             return 0.0
         return min(now - previous, self._max_dt)
 
-    def _twist(self, dt):
-        boost = pressed(self._buttons, self._button_boost)
-        linear_max = self._linear_boost if boost else self._linear_max
-        angular_max = self._angular_boost if boost else self._angular_max
+    def _twist(self, dt: float) -> Twist:
+        up = pressed(self._buttons, self._button_dpad_up)
+        down = pressed(self._buttons, self._button_dpad_down)
+        if up and down:
+            return self._coast(dt)
 
-        linear = axis_to_speed(
-            axis(self._axes, self._axis_linear),
-            self._deadzone, self._linear_min, linear_max,
-        )
+        boost = pressed(self._buttons, self._button_boost)
+        if up:
+            linear = self._dpad_forward
+        elif down:
+            linear = -self._dpad_reverse
+        else:
+            linear = self._stick_linear_speed(boost)
+
         steering = axis(self._axes, self._axis_angular_right)
         if abs(steering) <= self._deadzone:
             steering = axis(self._axes, self._axis_angular)
-        angular = axis_to_speed(
-            steering, self._deadzone, self._angular_min, angular_max,
-        )
+        angular_max = self._angular_boost if boost else self._angular_max
+        angular = axis_to_speed(steering, self._deadzone, self._angular_min, angular_max)
         if linear < 0.0:
             angular = -angular
+        if self._yaw_tracking is not None:
+            dpad_direction = int(up) - int(down) if linear != 0.0 else 0
+            angular = self._yaw_tracking.adjust(angular, dt, dpad_direction=dpad_direction)
+            angular = max(-angular_max, min(angular, angular_max))
 
         twist = Twist()
         twist.linear.x = self._linear_ramp.update(linear, dt)
         twist.angular.z = self._angular_ramp.update(angular, dt)
         return twist
 
+    def _stick_linear_speed(self, boost: bool) -> float:
+        # game_controller_node は RT を解放時 0、全引き時 -1 で出す。
+        trigger = min(max(-axis(self._axes, self._axis_boost), 0.0), 1.0)
+        boost_fraction = 1.0 if boost else trigger
+        linear_max = self._linear_max + boost_fraction * (self._linear_boost - self._linear_max)
+        return axis_to_speed(
+            axis(self._axes, self._axis_linear),
+            self._deadzone, self._linear_min, linear_max,
+        )
+
     def _coast(self, dt):
-        """目標をゼロにして刻む。受信断のときと teleop を切ったあとに出す.
+        """上下同時押し・受信断・teleop を切ったときは目標をゼロにして刻む.
 
         受信断でも段差で 0 に落とさないのは、ドライバがそれをそのまま指令
         周波数の段差にするため。止まるまでは linear_decel で決まる (0.8 m/s なら
@@ -420,6 +450,8 @@ class JoyTeleop(Node):
         していたが、モータは DC で閉ループは基板の中なので、段差のほうが速く
         止まる可能性がある (未実測)。** 即断はモータ電源 (BACK 長押し) のほう。
         """
+        if self._yaw_tracking is not None:
+            self._yaw_tracking.reset()
         twist = Twist()
         twist.linear.x = self._linear_ramp.update(0.0, dt)
         twist.angular.z = self._angular_ramp.update(0.0, dt)
@@ -434,6 +466,8 @@ class JoyTeleop(Node):
     def _set_enabled(self, enabled):
         """Teleop の入/切を切り替える。音は呼び手が鳴らす."""
         self._enabled = enabled
+        if self._yaw_tracking is not None:
+            self._yaw_tracking.reset()
         now = time.monotonic()
         if enabled:
             # 走行中のゴールは取り消さない。手動指令が優先度で勝ち、teleop を
