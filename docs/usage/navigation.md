@@ -362,8 +362,9 @@ RVizで次の順に操作します。
 ゴールなど、パネルが管理していないゴールも止まります。詳細は
 [`src/daifuku_waypoint_manager/README.md`](../../src/daifuku_waypoint_manager/README.md)。
 
-津田沼の順路はパネルの「Load YAML」で読み込みます。使える順路ファイルは
-[津田沼の地図と順路](../../src/daifuku_maps/maps/tsudanuma/README.md#2d地図と順路)に記載しています。
+同梱の順路はパネルの「Load YAML」で読み込みます。
+19Fでは[短縮順路（3点、最初の点で一時停止）](../../src/daifuku_maps/waypoints/waypoints_19f_short_v1.0.yaml)も選べます。
+津田沼用は[津田沼の地図と順路](../../src/daifuku_maps/maps/tsudanuma/README.md#2d地図と順路)を参照してください。
 津田沼の順路は19Fでは点が地図の外に出るため使えません。
 
 RVizのFixed Frameとwaypointの`frame_id`が一致している必要があります。ずれていると
