@@ -105,9 +105,10 @@ class WaypointRunner(Node):
 
     def _on_cancel(self, _msg: Empty) -> None:
         if self._following:
-            # action の取消より先に成功が返っても、再開待ちには戻さない。
+            # action の成否に関わらず、取消時点で再開待ちを解除する。
             if not self._cancel_requested:
                 self._cancel_requested = True
+                self._next = 0
                 self._report('Cancel requested for the tour')
         elif self._next > 0:
             self._next = 0
