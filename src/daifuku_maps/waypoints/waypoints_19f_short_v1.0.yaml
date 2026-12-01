@@ -1,0 +1,33 @@
+frame_id: map
+waypoints:
+  - name: waypoint_0
+    stop: true
+    position:
+      x: -0.688838005065918
+      y: -7.017686367034912
+      z: 0
+    orientation:
+      x: 0
+      y: 0
+      z: -0.8159800339232276
+      w: 0.5780800846237901
+  - name: waypoint_1
+    position:
+      x: -13.004186630249023
+      y: -4.700350284576416
+      z: 0
+    orientation:
+      x: 0
+      y: 0
+      z: 0.5559670624377921
+      w: 0.8312043223445678
+  - name: waypoint_2
+    position:
+      x: 1.9003102779388428
+      y: -1.8855152130126953
+      z: 0
+    orientation:
+      x: 0
+      y: 0
+      z: -0.2152181518463087
+      w: 0.9765659973170575
