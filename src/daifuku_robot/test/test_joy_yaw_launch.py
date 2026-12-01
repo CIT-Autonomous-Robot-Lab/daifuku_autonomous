@@ -62,6 +62,15 @@ class YawRig:
     def on_cmd(self, msg: Twist) -> None:
         self.command = msg
 
+    def wait_for_subscribers(self) -> None:
+        deadline = time.monotonic() + 5.0
+        inputs = (self.joy_pub, self.odom_pub, self.imu_pub)
+        while not all(publisher.get_subscription_count() for publisher in inputs):
+            if time.monotonic() >= deadline:
+                missing = [p.topic_name for p in inputs if not p.get_subscription_count()]
+                raise AssertionError(f'teleop subscribers not discovered: {missing}')
+            rclpy.spin_once(self.node, timeout_sec=0.05)
+
     def publish_inputs(self) -> None:
         now = time.monotonic()
         step = self.rate * (now - self.last_time)
@@ -93,25 +102,39 @@ class YawRig:
     def expect(self, predicate: Callable[[Twist], bool], label: str) -> None:
         consecutive = 0
         deadline = time.monotonic() + 3.0
+        last_command: tuple[float, float] | None = None
         while time.monotonic() < deadline:
             self.command = None
             rclpy.spin_once(self.node, timeout_sec=0.05)
             if self.command is not None:
+                last_command = (self.command.linear.x, self.command.angular.z)
                 consecutive = consecutive + 1 if predicate(self.command) else 0
                 if consecutive == 3:
                     return
-        raise AssertionError(f'teleop did not reach {label}')
+        raise AssertionError(f'teleop did not reach {label}; last (vx, wz): {last_command}')
 
 
 class TestJoyYaw(unittest.TestCase):
 
-    def setUp(self) -> None:
+    @classmethod
+    def setUpClass(cls) -> None:
+        # 起動した teleop と同じ寿命で DDS の接続を維持する。
         rclpy.init()
-        self.rig = YawRig()
+        cls.addClassCleanup(rclpy.shutdown)
+        cls.rig = YawRig()
+        cls.addClassCleanup(cls.rig.node.destroy_node)
+        cls.rig.wait_for_subscribers()
 
-    def tearDown(self) -> None:
-        self.rig.node.destroy_node()
-        rclpy.shutdown()
+    def setUp(self) -> None:
+        self.rig.joy = Joy(axes=[0.0] * 6, buttons=[0] * 15)
+        self.rig.rate = 0.0
+        self.rig.yaw_goal = None
+        self.rig.send_imu = True
+        self.rig.send_odom = True
+        self.rig.expect(
+            lambda cmd: cmd.linear.x == 0.0 and cmd.angular.z == 0.0,
+            '入力を中立に戻したときの停止',
+        )
 
     def test_turn_tracking_and_zero_on_release(self) -> None:
         self.rig.rate = 0.25
