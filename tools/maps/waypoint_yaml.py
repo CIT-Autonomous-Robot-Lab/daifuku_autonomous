@@ -80,7 +80,7 @@ def load_waypoint_document(path):
                 float(orientation['z']),
                 float(orientation['w']),
             )
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, OverflowError, TypeError, ValueError) as exc:
             raise ValueError('waypoint %d: %s' % (index, exc)) from exc
         _validate_pose(index, xyz, quat)
         poses.append((xyz, quat))
