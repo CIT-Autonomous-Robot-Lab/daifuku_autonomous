@@ -10,7 +10,11 @@ repositories:
   src/emcl3d:
     type: git
     url: https://github.com/NOPLAB/emcl3d.git
-    version: 8b505fee467cdb182b7a49831669dec14d7e6d2b
+    version: 618abae217c34f7354098da081fe789e7b50acf6
+  src/vq_map_server:
+    type: git
+    url: https://github.com/NOPLAB/vq_map_server.git
+    version: 28cd7b4baa725ac03000b0922ddf032e87919d65
   src/value_iteration3:
     type: git
     url: https://github.com/NOPLAB/value_iteration3.git

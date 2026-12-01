@@ -43,6 +43,7 @@ def generate_launch_description():
     sim = LC('use_sim_time')
     namespace = LC('namespace')
     vi_localization = PythonExpression(["'", LC('localization'), "' == 'vi'"])
+    static_map = PythonExpression(["'", LC('map_server_backend'), "' == 'vq'"])
     smooth = LC('velocity_smoother')
     configured = ParameterFile(RewrittenYaml(
         source_file=LC('params_file'), root_key=namespace,
@@ -56,6 +57,7 @@ def generate_launch_description():
     }
     return LaunchDescription([
         DeclareLaunchArgument('map'),
+        DeclareLaunchArgument('map_server_backend', default_value='vq', choices=['vq', 'nav2']),
         DeclareLaunchArgument('namespace', default_value=''),
         DeclareLaunchArgument('use_namespace', default_value='false'),
         DeclareLaunchArgument('params_file', default_value=''),
@@ -81,10 +83,18 @@ def generate_launch_description():
         GroupAction([
             PushRosNamespace(namespace, condition=IfCondition(LC('use_namespace'))),
             SetParametersFromFile(LC('bond_params_file')),
+            Node(package='vq_map_server', executable='vq_map_server_2d', name='map_server',
+                 condition=IfCondition(static_map),
+                 parameters=[configured, {
+                     'use_sim_time': sim, 'map_path': LC('map'),
+                     'publish_occupancy_grid': True, 'max_occupancy_grid_cells': 100000000,
+                 }], remappings=[('~/occupancy_grid', 'map')], **common),
             Node(package='nav2_map_server', executable='map_server', name='map_server',
+                 condition=UnlessCondition(static_map),
                  parameters=[configured], remappings=tf, **common),
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='lifecycle_manager_map', output='screen',
+                 condition=UnlessCondition(static_map),
                  parameters=[{'use_sim_time': sim, 'autostart': LC('autostart'),
                               'node_names': ['map_server']}]),
             Node(package='daifuku_navigation', executable='tf_pose.py',

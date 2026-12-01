@@ -22,6 +22,7 @@ src/emcl2_ros2/
 src/emcl3d/
 src/livox_ros_driver2/
 src/value_iteration3/
+src/vq_map_server/
 src/raspicat_description/
 src/raspicat_ros/
 src/raspimouse2/

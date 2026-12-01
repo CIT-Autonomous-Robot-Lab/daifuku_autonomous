@@ -68,6 +68,7 @@ def declare_navigation_arguments(site: str | None) -> list[DeclareLaunchArgument
         'emcl2_params_file': os.path.join(loc, 'emcl2.yaml'),
         'emcl3d_params_file': os.path.join(loc, 'emcl3d.yaml'),
         'emcl3d_compute_backend': env_default('EMCL3D_COMPUTE_BACKEND', ''),
+        'emcl3d_map_source': 'vq',
         # 固定サイトは共通。外部の2D地図を指定する VTC だけは従来の推定器を使う。
         'localization': 'emcl3d' if site is not None else 'emcl2',
         'emcl2_package': 'emcl2',

@@ -109,12 +109,15 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
     common: dict[str, str | LaunchConfiguration] = {
         name: LaunchConfiguration(name) for name in common_names
     }
+    # VTC は LoadMap を使い、手動起動では lifecycle を外部から操作する。
+    needs_lifecycle_map = site is None or value(context, 'autostart').lower() in ('false', '0')
+    common['map_server_backend'] = 'nav2' if needs_lifecycle_map else 'vq'
     navigation = common | {name: LaunchConfiguration(name) for name in [
         'map', 'params_file', 'params_dir', 'bond_params_file', 'velocity_smoother',
     ]}
     localization_names = LOCALIZATION_PARAMETER_ARGUMENTS + (
         'map_loc', 'map_pcd', 'emcl2_executable', 'emcl2_node_name', 'leveling',
-        'emcl3d_compute_backend',
+        'emcl3d_compute_backend', 'emcl3d_map_source',
     )
     localization = common | {
         name: LaunchConfiguration(name) for name in localization_names

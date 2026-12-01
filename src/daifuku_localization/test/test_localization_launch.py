@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchContext
+from launch.actions import DeclareLaunchArgument
 from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters
@@ -57,10 +58,12 @@ def test_selected_estimator_reads_localization_scan(component, backend, estimato
     context.launch_configurations.update({
         'localization': backend, 'use_sim_time': 'true', 'use_respawn': 'false',
         'log_level': 'info', 'autostart': 'true', 'map_loc': '/localization.yaml',
+        'map_server_backend': 'vq',
         'map_pcd': '/localization.pcd', 'emcl2_package': 'emcl2',
         'emcl2_executable': 'emcl2_node', 'emcl2_node_name': 'emcl2',
         'localization_scan_topic': '/scan_loc',
         'emcl3d_compute_backend': '',
+        'emcl3d_map_source': 'pcd',
         **{name: str(configuration) for name in (
             'amcl_params_file', 'emcl2_params_file', 'emcl3d_params_file',
         )},
@@ -78,15 +81,19 @@ def test_selected_estimator_reads_localization_scan(component, backend, estimato
         assert ('map', 'map_loc') in selected.expanded_remapping_rules
 
 
-@pytest.mark.parametrize('map_loc,served', [('/localization.yaml', True), ('', False)])
-def test_emcl3d_serves_localization_map_only_when_given(component, map_loc, served):
+@pytest.mark.parametrize('map_loc,map_backend', [
+    ('/localization.yaml', 'vq'), ('/localization.yaml', 'nav2'), ('', 'vq'),
+])
+def test_emcl3d_serves_localization_map_only_when_given(component, map_loc, map_backend):
     # Given: emcl3d, which localizes against the PCD and never reads /map_loc.
     context = LaunchContext()
     context.launch_configurations.update({
         'localization': 'emcl3d', 'use_sim_time': 'false', 'use_respawn': 'false',
         'log_level': 'info', 'autostart': 'true', 'map_loc': map_loc,
+        'map_server_backend': map_backend,
         'map_pcd': '/localization.pcd', 'emcl3d_params_file': '/emcl3d.yaml',
         'emcl3d_compute_backend': '',
+        'emcl3d_map_source': 'pcd',
     })
     # When: the localization component selects its nodes.
     packages = [
@@ -94,8 +101,9 @@ def test_emcl3d_serves_localization_map_only_when_given(component, map_loc, serv
         for node in component.localization_nodes(context)
     ]
     # Then: the 2D map is still published for RViz whenever one was resolved.
-    assert ('nav2_map_server' in packages) == served
-    assert ('nav2_lifecycle_manager' in packages) == served
+    assert ('vq_map_server' in packages) == (bool(map_loc) and map_backend == 'vq')
+    assert ('nav2_map_server' in packages) == (bool(map_loc) and map_backend == 'nav2')
+    assert ('nav2_lifecycle_manager' in packages) == (bool(map_loc) and map_backend == 'nav2')
     assert 'emcl3d' in packages
 
 
@@ -109,6 +117,7 @@ def test_emcl3d_compute_selection_overrides_yaml_only_when_explicit(component, b
         'localization': 'emcl3d', 'use_sim_time': 'false', 'use_respawn': 'false',
         'log_level': 'info', 'map_pcd': '/map.pcd',
         'emcl3d_params_file': str(configuration), 'emcl3d_compute_backend': backend,
+        'emcl3d_map_source': 'pcd',
     })
     # When: the actual Node action resolves its parameters.
     node = component.localization_nodes(context)[0]
@@ -121,3 +130,42 @@ def test_emcl3d_compute_selection_overrides_yaml_only_when_explicit(component, b
             resolved.update(entry)
     # Then: an empty argument preserves YAML; an explicit selection takes precedence.
     assert resolved['compute_backend'] == (backend or 'vulkan')
+
+
+@pytest.mark.parametrize('legacy_pcd', [False, True])
+def test_emcl3d_uses_vq_unless_pcd_is_explicit(
+    component, tmp_path: Path, legacy_pcd: bool,
+) -> None:
+    configuration = tmp_path / 'emcl3d.yaml'
+    configuration.write_text(
+        'emcl3d:\n  ros__parameters:\n    map_voxel_size: 0.35\n    map_frame: test_map\n',
+        encoding='utf-8',
+    )
+    context = LaunchContext()
+    context.launch_configurations.update({
+        'localization': 'emcl3d', 'use_sim_time': 'false', 'use_respawn': 'false',
+        'log_level': 'info', 'map_pcd': '/site-cloud.pcd',
+        'emcl3d_params_file': str(configuration), 'emcl3d_compute_backend': '',
+    })
+    if legacy_pcd:
+        context.launch_configurations['emcl3d_map_source'] = 'pcd'
+    for action in component.generate_launch_description().entities:
+        if isinstance(action, DeclareLaunchArgument) and action.name == 'emcl3d_map_source':
+            action.execute(context)
+
+    nodes = component.localization_nodes(context)
+    localizer_params = evaluate_parameters(context, nodes[-1]._Node__parameters)[2]
+    if legacy_pcd:
+        assert len(nodes) == 1
+        assert localizer_params == {'map_path': '/site-cloud.pcd', 'vq_map_topic': ''}
+        return
+
+    server, _ = nodes
+    server_params = evaluate_parameters(context, server._Node__parameters)[1]
+
+    assert server_params['map_path'] == '/site-cloud.pcd'
+    assert server_params['voxel_size'] == 0.35
+    assert server_params['frame_id'] == 'test_map'
+    assert localizer_params['map_path'] == ''
+    assert localizer_params['vq_map_topic'] == 'vq_map_server_3d/map'
+    assert localizer_params['map_frame'] == 'test_map'

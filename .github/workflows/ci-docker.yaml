@@ -8,9 +8,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: true
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v4
       - name: 実機用 Docker イメージをビルドする
         uses: docker/build-push-action@v7
@@ -51,7 +52,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v4
       - name: Pi 5用Mesaを含むarm64 GPUイメージをビルドする
         uses: docker/build-push-action@v7
@@ -72,7 +75,7 @@ jobs:
               set -eo pipefail
               source /opt/ros/humble/setup.bash
               vcs import . < daifuku_autonomous.repos
-              colcon build --packages-select emcl3d --parallel-workers 2 \
+              colcon build --packages-up-to emcl3d --parallel-workers 2 \
                 --cmake-args -DCMAKE_BUILD_TYPE=Release \
                 -DEMCL3D_ENABLE_VULKAN=ON -DBUILD_TESTING=OFF
               test -x install/emcl3d/lib/emcl3d/emcl3d_node

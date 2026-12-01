@@ -39,12 +39,21 @@ def localization_nodes(context: LaunchContext):
     managed = []
     # emcl3d は /map_loc を読まないが、RViz で実環境と見比べられるよう地図があれば出す。
     if selected != 'emcl3d' or context.launch_configurations.get('map_loc'):
-        actions.append(Node(
-            package='nav2_map_server', executable='map_server', name='map_server_loc',
-            parameters=[sim, {'yaml_filename': LC('map_loc')}],
-            remappings=tf + [('map', 'map_loc')], **common,
-        ))
-        managed.append('map_server_loc')
+        if value(context, 'map_server_backend') == 'nav2':
+            actions.append(Node(
+                package='nav2_map_server', executable='map_server', name='map_server_loc',
+                parameters=[sim, {'yaml_filename': LC('map_loc')}],
+                remappings=tf + [('map', 'map_loc')], **common,
+            ))
+            managed.append('map_server_loc')
+        else:
+            actions.append(Node(
+                package='vq_map_server', executable='vq_map_server_2d', name='map_server_loc',
+                parameters=[sim, {
+                    'map_path': LC('map_loc'), 'publish_occupancy_grid': True,
+                    'max_occupancy_grid_cells': 100000000,
+                }], remappings=[('~/occupancy_grid', 'map_loc')], **common,
+            ))
     if selected == 'amcl':
         actions.append(Node(
             package='nav2_amcl', executable='amcl', name='amcl',
@@ -64,9 +73,25 @@ def localization_nodes(context: LaunchContext):
     else:
         backend = value(context, 'emcl3d_compute_backend')
         compute = [{'compute_backend': backend}] if backend else []
+        map_input: dict[str, str | LC] = {'map_path': LC('map_pcd'), 'vq_map_topic': ''}
+        if value(context, 'emcl3d_map_source') == 'vq':
+            configured = params.load(value(context, 'emcl3d_params_file'))
+            emcl3d = configured.get('emcl3d', {}).get('ros__parameters', {})
+            frame = emcl3d.get('map_frame', 'map')
+            actions.append(Node(
+                package='vq_map_server', executable='vq_map_server_3d',
+                name='vq_map_server_3d',
+                parameters=[sim, {
+                    'map_path': LC('map_pcd'), 'frame_id': frame,
+                    'voxel_size': float(emcl3d.get('map_voxel_size', 0.2)),
+                }], **common,
+            ))
+            map_input = {
+                'map_path': '', 'vq_map_topic': 'vq_map_server_3d/map', 'map_frame': frame,
+            }
         actions.append(Node(
             package='emcl3d', executable='emcl3d_node', name='emcl3d',
-            parameters=[LC('emcl3d_params_file'), sim, {'map_path': LC('map_pcd')}, *compute],
+            parameters=[LC('emcl3d_params_file'), sim, map_input, *compute],
             remappings=tf + [('particlecloud', 'particle_cloud')], **common,
         ))
     if managed:
@@ -85,6 +110,7 @@ def generate_launch_description():
         DeclareLaunchArgument('namespace', default_value=''),
         DeclareLaunchArgument('use_namespace', default_value='false'),
         DeclareLaunchArgument('map_loc', default_value=''),
+        DeclareLaunchArgument('map_server_backend', default_value='vq', choices=['vq', 'nav2']),
         DeclareLaunchArgument('map_pcd', default_value=''),
         DeclareLaunchArgument('localization_scan_topic', default_value='scan'),
         DeclareLaunchArgument('amcl_params_file', default_value=os.path.join(root, 'amcl.yaml')),
@@ -95,6 +121,7 @@ def generate_launch_description():
             'emcl3d_compute_backend',
             default_value=env_default('EMCL3D_COMPUTE_BACKEND', ''),
             choices=['', 'cpu', 'vulkan']),
+        DeclareLaunchArgument('emcl3d_map_source', default_value='vq', choices=['pcd', 'vq']),
         DeclareLaunchArgument('emcl2_package', default_value='emcl2'),
         DeclareLaunchArgument('emcl2_executable', default_value='emcl2_node'),
         DeclareLaunchArgument('emcl2_node_name', default_value='emcl2'),
