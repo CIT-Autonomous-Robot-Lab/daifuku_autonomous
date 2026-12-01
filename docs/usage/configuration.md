@@ -65,8 +65,8 @@ ros2 launch daifuku_bringup navigation.tsukuba2026.launch.py
 | `emcl2_params_file` | `src/daifuku_config/localization/emcl2.yaml` | EMCL2パラメータ |
 | `emcl3d_params_file` | `src/daifuku_config/localization/emcl3d.yaml` | EMCL3Dパラメータ |
 | `emcl3d_compute_backend` | 空（環境変数`EMCL3D_COMPUTE_BACKEND`、未設定ならYAML） | `cpu` / `vulkan`。明示時はYAMLより優先。GPUビルドとPi 5の設定は[Pi 5](../setup/raspberry-pi-5.md#emcl3dをgpuで実行する)を参照 |
-| `emcl3d_map_source` | `vq` | `vq` は `vq_map_server_3d` を起動して圧縮地図を直接照会。`pcd` は従来の PCD 直読 |
-| `map_pcd` | 空（`overrides`の`site: map: pointcloud:`から導く） | `localization:=emcl3d`構成で使う点群地図（PCD）のパス。明示すると宣言と同じファイルかを見る。**`emcl3d`で決まらなければ起動時に止まる**。他の`localization`では読まない |
+| `emcl3d_map_source` | `vq` | `vq` では EMCL3D が `vq_map_server_3d` の圧縮地図を展開せずに照会する。`pcd` では EMCL3D が PCD を直接読み込む |
+| `map_pcd` | 空（`overrides`の`site: map: pointcloud:`から導く） | `localization:=emcl3d`で使う点群地図（PCD）のパス。場所別の宣言がある場合、明示したパスは同じファイルを指す必要がある。`vq` と `pcd` のどちらでも、**PCD が決まらなければ起動時にエラーになる**。他の`localization`では使わない |
 | `bond_params_file` | `src/daifuku_config/navigation/lifecycle_bond.yaml` | ライフサイクルマネージャのbondタイムアウト |
 | `localization` | 場所別は`emcl3d`、外部2D地図のVTC入口は`emcl2` | `emcl2` / `emcl` / `emcl3d` / `amcl` / `vi` |
 | `velocity_smoother` | `true` | `velocity_smoother`を`vi_planner`と`twist_mux`の間に残すか。`false`にするとnavigation側のlifecycleノードが1つも無くなる |
