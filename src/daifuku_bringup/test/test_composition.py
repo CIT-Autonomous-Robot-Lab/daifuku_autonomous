@@ -53,7 +53,9 @@ def test_fixed_site_ignores_global_site_and_environment(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize('site,autostart,expected', [
     ('tsudanuma', 'true', 'vq'), ('tsukuba2026', 'true', 'vq'),
-    ('tsudanuma', 'false', 'nav2'), (None, 'true', 'nav2'),
+    ('tsudanuma', 'false', 'nav2'), ('tsudanuma', 'off', 'nav2'),
+    ('tsudanuma', 'no', 'nav2'), ('tsudanuma', 'yes', 'vq'),
+    (None, 'true', 'nav2'),
 ])
 def test_map_components_keep_lifecycle_for_vtc_and_manual_start(
     site: str | None, autostart: str, expected: str,
