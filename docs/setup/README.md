@@ -9,8 +9,9 @@ Raspberry Pi CatとナビゲーションPCを同じROS 2ネットワークへ接
 |---|---|---|
 | `docker/raspberrypi/` | Raspberry Piやサーバーでの軽量・ヘッドレス実行 | [Docker環境](docker.md) |
 | `docker/dev/` | Raspberry Pi Cat公式のPC環境とGUIをそろえた開発 | [GUI付き開発コンテナ](development-container.md) |
+| NixOSの開発PC | Dockerを使わないビルドとRVizでの操作 | [Nixで開発環境を用意する](development-native-nix.md) |
 
-`docker/raspberrypi/`のイメージにはRVizが入っていません。RVizを使う場合は`docker/dev/`を利用してください。
+`docker/raspberrypi/`のイメージにはRVizが入っていません。RVizを使う場合は開発PCの`docker/dev/`またはNix環境で起動してください。
 
 Raspberry Pi 4 / 5のSDカードを一から用意する場合は、[`tools/image/`](../../tools/image/README.md)の
 `create_image.py`でOSイメージの書き込みと初期設定をまとめて行えます。Docker、rtmouseカーネル

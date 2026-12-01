@@ -2,7 +2,8 @@
 
 [![CI](https://github.com/CIT-Autonomous-Robot-Lab/daifuku_autonomous/actions/workflows/ci.yml/badge.svg)](https://github.com/CIT-Autonomous-Robot-Lab/daifuku_autonomous/actions/workflows/ci.yml)
 
-[Raspberry Pi Cat](https://rt-net.jp/products/raspicat)をROS 2 Navigation2で自律移動させるためのワークスペースです。
+[Raspberry Pi Cat](https://rt-net.jp/products/raspicat)をROS 2で自律移動させるためのワークスペースです。
+経路計画と追従は価値反復プランナが担い、地図配信や速度平滑化にはNavigation2のノードを使います。
 
 - 2D LiDARまたはLivox Mid-360に対応
 - SLAM Toolboxによる地図作成
@@ -22,7 +23,7 @@
 
 名前空間なしの実機構成です。`robot.launch.py` は機体とセンサーを立ち上げ、
 `navigation.<場所>.launch.py` は点群処理・自己位置推定・経路計画を立ち上げます。
-場所別の自律移動は、Mid-360 と EMCL3D を使う構成が既定です。
+場所別の自律移動は Mid-360 と EMCL3D を使う構成が既定です。
 
 ### 点群・地図・自己位置
 
@@ -74,11 +75,11 @@ base_footprint --(mid360_static_transform: /tf_static)--> livox_frame
 EMCL3D は `/odom` や `/livox/imu` を直接読むのではなく、点群の時刻で
 `odom -> base_footprint` と `base_footprint -> livox_frame` の TF を参照します。
 Mid-360 の IMU を使わない場合は、機体ドライバが `/odom` と `odom -> base_footprint` を出します。
-外部推定時の `vi_planner` は、推定器の姿勢トピックではなく `map -> base_footprint` の
+外部推定時の `vi_planner` は推定器の姿勢トピックではなく `map -> base_footprint` の
 TF を使います。`map -> odom` と `odom -> base_footprint` はそれぞれの最新値で合成します。
-推定器の処理遅れ（EMCL3D で約 0.2 秒）の間に進んだ分も、オドメトリで姿勢に入ります。
-地図補正が 0.5 秒以上古くなると追従を止めます。古さは補正の時刻から測るので、
-処理遅れも含みます。
+推定器の処理中に機体が移動した分も、オドメトリで姿勢に反映します。
+地図補正が古くなると `vi_planner` は追従を止めます。停止までの時間と設定方法は
+[外部姿勢の鮮度](docs/usage/navigation.md#外部姿勢の鮮度)に記載しています。
 
 ### ゴールから駆動まで
 
