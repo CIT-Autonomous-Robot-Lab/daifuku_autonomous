@@ -20,7 +20,8 @@ concurrency:
 
 jobs:
   # PR では Docker イメージの入力が変わったときだけ docker を回す。main と手動実行は
-  # arm64 公開の前提なので常に回す。
+  # arm64 公開の前提なので常に回す。ROS のソースや E2E が変わった PR では、
+  # ワークスペースのビルドと E2E だけを回し、arm64 GPU イメージは回さない。
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -28,6 +29,7 @@ jobs:
       pull-requests: read
     outputs:
       docker: ${{ steps.filter.outputs.docker }}
+      e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       - uses: dorny/paths-filter@v3
         id: filter
@@ -40,12 +42,19 @@ jobs:
               - docker/raspberrypi/**
               - .github/workflows/ci.yml
               - .github/workflows/ci-docker.yaml
+            e2e:
+              - src/**
+              - tests/e2e/**
   ros:
     uses: ./.github/workflows/ci-ros2.yaml
   docker:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.docker == 'true') }}
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      needs.changes.outputs.docker == 'true' || needs.changes.outputs.e2e == 'true') }}
     uses: ./.github/workflows/ci-docker.yaml
+    with:
+      vulkan: ${{ github.event_name != 'pull_request' || needs.changes.outputs.docker == 'true' }}
   map-tools:
     uses: ./.github/workflows/ci-maps.yaml
   simulator:

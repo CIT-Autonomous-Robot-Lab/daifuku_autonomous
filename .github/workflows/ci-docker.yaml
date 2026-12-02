@@ -2,6 +2,11 @@ name: Docker
 
 on:
   workflow_call:
+    inputs:
+      vulkan:
+        description: arm64 GPU イメージのビルドも回す
+        type: boolean
+        default: true
 
 jobs:
   workspace-build:
@@ -54,8 +59,16 @@ jobs:
             -e ROS_DOMAIN_ID=77 -e ROS_LOCALHOST_ONLY=1 \
             -v "$GITHUB_WORKSPACE:/opt/ros_ws:ro" \
             daifuku-autonomous:humble python3 docker/raspberrypi/tests/check_tf_follow.py
+      - name: 公開入口から偽ロボットでゴールまで走らせる (E2E)
+        run: |
+          docker run --rm --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e ROS_HOME=/tmp/ros -e ROS_LOG_DIR=/tmp/ros/log \
+            -v "$GITHUB_WORKSPACE:/opt/ros_ws:ro" \
+            daifuku-autonomous:humble tests/e2e/run.sh
 
   vulkan-build:
+    if: inputs.vulkan
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
