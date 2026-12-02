@@ -21,6 +21,11 @@ Raspberry Pi上のネイティブROSノードとDocker内のFast DDSを確実に
 |---|---|
 | `docker/raspberrypi/` | `FASTRTPS_DEFAULT_PROFILES_FILE`でXMLプロファイルを指定し、UDPを特定インターフェースへ限定したうえでSHMを併用（[下記](#raspberry-pi本体でのdds設定)） |
 | `docker/dev/` | `FASTDDS_BUILTIN_TRANSPORTS=UDPv4`。別ホストであるPi上のノードを同一ホストの相手と誤認させないため、SHMを使わない |
+| NixOSのRViz用 `nix-shell` | 操作PCにロボットLANの `192.168.1.1` があるとき、Piと同じXMLプロファイルを既定で使用。既に指定されたプロファイルは上書きしない |
+
+NixOSでロボットLANに接続した後は、新しい `nix-shell` からRVizを起動してください。
+起動済みのRVizには設定が反映されません。ヘッドレスの `nix-shell --arg gui false` では、
+このプロファイルは自動設定されません。
 
 次も確認してください。
 
