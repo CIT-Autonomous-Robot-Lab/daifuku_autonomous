@@ -168,21 +168,48 @@ ros2 run <2d_lidar_package> <2d_lidar_node> \
 - `host_net_info`内の4個の`*_data_ip`: ドライバを動かすPCの固定IP
 - `lidar_configs[0].ip`: Mid-360本体のIP
 
+### 時刻同期
+
+Mid-360の点群のスタンプは、同期の有無で意味が変わります。gPTPで同期していれば
+センサーが点を取った時刻、同期していなければ`livox_ros_driver2`がパケットを受け取った
+時刻です（パケットヘッダの`timestamp_type`が1か0か）。
+
+Pi 5ではPiをgPTPマスターにして、Mid-360をPiのシステム時計に合わせます。
+`tools/image/provision.sh`が`linuxptp`と次の2つのsystemdサービスを入れます（実体は
+`tools/image/ptp/`）。Mid-360はマスターを見つけると自動で同期するので、センサー側の
+設定はありません。
+
+- `livox-phc2sys`: eth0のハードウェア時計（PHC）をシステム時計へ追従させます。
+- `livox-ptp4l`: eth0でgPTPマスターとして時刻を配ります。
+
+**一度同期したMid-360は、マスターが止まってもPTPの時刻のまま動き続けます。**
+ドライバは受信時刻へ戻らないので、センサーの時計がずれてもそのままスタンプに出ます。
+2つのサービスは止めないでください。
+
+確認は次のとおりです。`/livox/lidar`のスタンプはフレームの先頭の時刻なので、
+受信時の年齢は1フレーム分の約0.1秒になります。時間がたってもこの値が増えなければ
+同期できています。2026-12-02に実機で測ったところ、パケットの時刻から受信までは
+中央値約1.2 msで、2分空けても変わりませんでした。
+
+```bash
+systemctl is-active livox-phc2sys livox-ptp4l   # どちらも active
+journalctl -u livox-phc2sys -n 5                # sys offset が数十 ns 程度
+ros2 topic echo --once /livox/lidar --field header.stamp; date +%s.%N
+```
+
+Pi 4のeth0（bcmgenet）はハードウェアタイムスタンプを持たないので、`provision.sh`は
+入れません。`ptp4l -S`（ソフトウェアタイムスタンプ）での同期は未確認です。
+
 ### タイムスタンプの打ち直し
 
-本機のMid-360はPTP/gPTPで時刻同期していないため、`livox_ros_driver2`は
-デバイス内蔵時計の時刻をスタンプに使います。この時計はPiのシステム時計から
-毎分数秒ずつずれていきます。そのままにすると、EMCL2の`map -> odom` TFや
-Nav2コストマップのメッセージフィルタが、起動から数分でデータを「古すぎる」
-「未来の時刻」として破棄します。
-
-対策として、`lidar:=mid360 lidar_driver:=true`のときだけ`daifuku_perception`の
-`src/restamp_scan.py`が
-`/scan_mid360_prestamp`を購読し、受信時刻でスタンプを打ち直して`/scan_raw`へ再配信
-します。こうするとスキャンのスタンプが、車輪オドメトリ・TF・Nav2と同じ時計に
-そろいます。ドリフトのないシミュレータやバッグ再生（`lidar_driver:=false`）では中継を
-挟まず、`pointcloud_to_laserscan`が`/scan_raw`へ直接出します。センサー側をPTP同期
-できるようになれば、この中継は不要になります。
+`lidar:=mid360 lidar_driver:=true`のときだけ、`daifuku_perception`の
+`src/restamp_scan.py`が`/scan_mid360_prestamp`を購読し、受信時刻でスタンプを
+打ち直して`/scan_raw`へ再配信します。Mid-360の時計がPiからずれる対策として
+入れたものです。上の時刻同期が動いていれば打ち直す必要はなく、取得時刻を約0.1秒
+遅い受信時刻へ置き換えるだけです。EMCL3Dは打ち直しを通らない点群
+（`/livox/lidar_elevation`）を読むので、同期の有無がそのまま効きます。
+シミュレータやバッグ再生（`lidar_driver:=false`）では中継を挟まず、
+`pointcloud_to_laserscan`が`/scan_raw`へ直接出します。
 
 中継は`prepare_mid360_imu.py`・`joy_teleop.py`と同じく通常の
 `Node`として起動します（`lib/daifuku_perception/restamp_scan.py`。トピックは相対名の

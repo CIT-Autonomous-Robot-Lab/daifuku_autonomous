@@ -1,0 +1,14 @@
+# tools/image/provision.sh が /etc/systemd/system/ へ置く。
+[Unit]
+Description=gPTP master on eth0 for the Livox Mid-360
+BindsTo=sys-subsystem-net-devices-eth0.device
+After=sys-subsystem-net-devices-eth0.device livox-phc2sys.service
+Wants=livox-phc2sys.service
+
+[Service]
+ExecStart=/usr/sbin/ptp4l -i eth0 -H -f /etc/linuxptp/livox-gptp-master.cfg -l 5
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

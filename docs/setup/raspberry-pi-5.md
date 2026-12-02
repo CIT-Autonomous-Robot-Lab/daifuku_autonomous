@@ -267,6 +267,9 @@ ros2 topic pub --times 20 /cmd_vel_teleop geometry_msgs/msg/Twist \
   '{linear: {x: 0.05}, angular: {z: 0.0}}'
 ```
 
+Mid-360の時刻同期は`systemctl is-active livox-phc2sys livox-ptp4l`で確認します
+（[時刻同期](lidar.md#時刻同期)）。
+
 配線していなくてもここまでは通ります。`/sys/class/pwm/pwmchip0/pwm0/{period,duty_cycle}`
 を直接読めば、指令どおりの値が出ているかをオシロなしで確かめられます。
 

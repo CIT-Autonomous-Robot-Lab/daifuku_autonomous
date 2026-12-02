@@ -29,6 +29,8 @@
 - DDS向けのカーネルパラメータと、Fast DDSプロファイルの指定
 - スワップ（価値反復プランナがPi 4の4GBに収まらないことがある）
 - 時刻同期、ユーザーの所属グループ、本リポジトリの取得
+- Mid-360をPiの時計へ合わせるgPTPマスター（Pi 5のみ。`ptp/`、
+  [時刻同期](../../docs/setup/lidar.md#時刻同期)）
 - 自動更新の停止（リリース更新と`unattended-upgrades`。走行中にカーネルやDockerが
   黙って入れ替わるのを防ぐ）
 
@@ -276,6 +278,8 @@ Pi側
 | `/etc/daifuku/provision.env` | `provision.sh`が読む設定値 |
 | `/etc/sysctl.d/60-ros2-dds.conf` | UDP受信バッファ16MB |
 | `/etc/sysctl.d/61-daifuku-swappiness.conf` | `vm.swappiness=10` |
+| `/etc/linuxptp/livox-gptp-master.cfg` | Mid-360向けgPTPマスターの設定（Pi 5のみ） |
+| `/etc/systemd/system/livox-{phc2sys,ptp4l}.service` | eth0のPHCをシステム時計へ追従させ、gPTPで配る（Pi 5のみ） |
 | `~/daifuku_autonomous` | 本リポジトリ |
 | `~/daifuku_autonomous/docker/raspberrypi/.env` | `ROS_DOMAIN_ID`と`BUILD_JOBS` |
 | `~/.bashrc` | `ROS_DOMAIN_ID`、`FASTRTPS_DEFAULT_PROFILES_FILE`などのブロック |
