@@ -207,6 +207,10 @@ origin: [-10.0, -5.0, 0.0]
 `map_clear_from_scan` は無効、`dwa_lethal_penalty` は `0.0` のままにします。
 この設定は `map_penalty` を変更しません。地図 YAML や画像を更新したら launch を立て直します。
 
+`tsudanuma_exp` は、この入力を使う津田沼の実験サイトです。通常の `tsudanuma` とは
+別の起動入口を使います。蛇行区間と再生成方法は
+[津田沼の蛇行コスト地図](../daifuku_maps/maps/tsudanuma_exp/README.md)を参照してください。
+
 ## コメントと設定の所有者
 
 キー右に `# 既定 <値>: <説明>` を 1 行で書き、既定から変える理由を添えます。

@@ -1,0 +1,32 @@
+# 津田沼の自己位置推定と運動設定を使い、VIP の計画入力だけを変える。
+site:
+  map:
+    navigation: tsudanuma/navigation/tsudanuma-challenge_nav_corridor.yaml
+    localization: tsudanuma/localization/tsudanuma-challenge_loc.yaml
+    pointcloud: tsudanuma/map_tsudanuma_aligned.pcd
+    costmap: tsudanuma_exp/navigation/serpentine.yaml
+
+daifuku_perception:
+  pointcloud_to_laserscan:
+    ros__parameters:
+      max_height: 2.00  # 既定 0.50: 津田沼の計画用の高さ帯
+
+daifuku_navigation:
+  velocity_smoother:
+    ros__parameters:
+      max_velocity: [1.0, 0.0, 3.14]
+      min_velocity: [-1.0, 0.0, -3.14]
+  vi_planner:
+    ros__parameters:
+      solver: frontier2d_sparse_compact
+      map_scale: 3  # 既定 1: 津田沼と同じ内部解像度 0.30 m
+      action_names: ["forward", "back", "right", "rightfwsl", "rightfw", "left", "leftfwsl", "leftfw"]
+      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]
+      action_rotation_deg: [0.0, 0.0, -42.0, -42.0, -18.0, 42.0, 42.0, 18.0]
+      goal_margin_radius: 0.5
+      max_rollout_steps: 100000
+      cost_drawing_threshold: 600
+      early_start: true
+      waypoint_prefetch: true
+      waypoint_prefetch_threads: 1
+      costmap_multiplier: 1.0  # 既定 1.0: 画素値をそのまま計画コストに足す
