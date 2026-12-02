@@ -224,7 +224,7 @@ class OverlayTest(unittest.TestCase):
                 self.assertFalse(removed.intersection(params))
                 self.assertEqual(params['scan_penalty_radius'], 0.4)
                 self.assertEqual(params['scan_penalty'], 10000)
-                map_radius = 0.0 if site == 'tsukuba2026' else 0.4
+                map_radius = 0.0 if site in {'tsukuba2026', 'tsudanuma', 'tsudanuma_exp'} else 0.4
                 self.assertEqual(params['map_penalty_radius'], map_radius)
                 self.assertEqual(params['map_penalty'], 10000)
                 self.assertEqual(params['boundary_recovery_radius_m'], 2.0)
@@ -241,9 +241,7 @@ class OverlayTest(unittest.TestCase):
                     )
                     expected = reference['vi_planner']['ros__parameters']
                     self.assertEqual(params['map_scale'], 1)
-                    expected.update(
-                        map_scale=1, map_penalty_radius=map_radius, early_start=False,
-                    )
+                    expected.update(map_scale=1, early_start=False)
                     self.assertEqual(params, expected)
 
 
