@@ -23,6 +23,9 @@
 再利用する launch の `overrides` は `none` が既定です。
 `OVERRIDES` や `site` ファイルから場所を暗黙に取り込みません。
 場所別の入口だけが固定した場所とスキャン構成を指定します。
+任意の `site.map.stop_zones` は、既定の全白マスクを場所別の停止マスクに差し替えます。
+形式と運用は[停止領域で B ボタンを待つ](../../docs/usage/navigation.md#停止領域で-b-ボタンを待つ)
+を参照してください。
 
 見張りは top-level composition に一つだけ置きます。機体は robot、
 navigation は perception/localization/navigation、mapping は perception/mapping を

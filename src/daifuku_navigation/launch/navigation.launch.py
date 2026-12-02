@@ -14,9 +14,16 @@
 
 import os
 
-from daifuku_config import params
+from ament_index_python.packages import get_package_share_directory
+from daifuku_config import params, value
 from launch import LaunchContext, LaunchDescription, Substitution
-from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction, Shutdown
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    OpaqueFunction,
+    SetLaunchConfiguration,
+    Shutdown,
+)
 from launch.conditions import IfCondition, LaunchConfigurationNotEquals, UnlessCondition
 from launch.substitutions import LaunchConfiguration as LC
 from launch.substitutions import PythonExpression
@@ -47,6 +54,23 @@ class StaticCostmapTopic(Substitution):
         return 'vi_costmap' if LC('costmap_yaml').perform(context) else ''
 
 
+def configure_stop_zone_mask(context: LaunchContext) -> list[SetLaunchConfiguration]:
+    """Run the gate with an empty mask unless a site supplies its own."""
+    mask = value(context, 'stop_zone_mask')
+    smooth = value(context, 'velocity_smoother').lower() in ('true', '1')
+    if not smooth:
+        if mask:
+            raise RuntimeError('stop_zone_mask requires velocity_smoother:=true')
+        return []
+    if not mask:
+        mask = os.path.join(
+            get_package_share_directory('daifuku_maps'), 'maps', 'stop_zones_blank.pgm',
+        )
+    if not os.path.isfile(mask):
+        raise RuntimeError(f'Stop zone mask does not exist: {mask}')
+    return [SetLaunchConfiguration('stop_zone_mask', mask)]
+
+
 def generate_launch_description():
     root = params.config_root('daifuku_navigation')
     sim = LC('use_sim_time')
@@ -54,6 +78,7 @@ def generate_launch_description():
     vi_localization = PythonExpression(["'", LC('localization'), "' == 'vi'"])
     static_map = PythonExpression(["'", LC('map_server_backend'), "' == 'vq'"])
     smooth = LC('velocity_smoother')
+    stop_mask = LC('stop_zone_mask')
     configured = ParameterFile(RewrittenYaml(
         source_file=LC('params_file'), root_key=namespace,
         param_rewrites={'use_sim_time': sim, 'autostart': LC('autostart'),
@@ -78,6 +103,7 @@ def generate_launch_description():
         DeclareLaunchArgument('localization', default_value='emcl2'),
         DeclareLaunchArgument('emcl2_package', default_value='emcl2'),
         DeclareLaunchArgument('velocity_smoother', default_value='true'),
+        DeclareLaunchArgument('stop_zone_mask', default_value=''),
         DeclareLaunchArgument('scan_topic', default_value='scan'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('autostart', default_value='true'),
@@ -90,6 +116,7 @@ def generate_launch_description():
         }),
         OpaqueFunction(function=backends.validate_localization),
         OpaqueFunction(function=backends.validate_vi_package),
+        OpaqueFunction(function=configure_stop_zone_mask),
         GroupAction([
             PushRosNamespace(namespace, condition=IfCondition(LC('use_namespace'))),
             SetParametersFromFile(LC('bond_params_file')),
@@ -135,10 +162,16 @@ def generate_launch_description():
             # 停止点の区切りと再開は機体側で持つ。RViz の PC を外しても B で再開できるように。
             Node(package='daifuku_navigation', executable='waypoint_runner.py',
                  parameters=[{'use_sim_time': sim}], **common),
+            Node(package='daifuku_navigation', executable='stop_zone_gate.py',
+                 name='stop_zone_gate',
+                 condition=LaunchConfigurationNotEquals('stop_zone_mask', ''), remappings=tf,
+                 parameters=[{'use_sim_time': sim,
+                              'mask': ParameterValue(stop_mask, value_type=str),
+                              'map_yaml': ParameterValue(LC('map'), value_type=str)}], **common),
             Node(package='nav2_velocity_smoother', executable='velocity_smoother',
                  name='velocity_smoother', condition=IfCondition(smooth),
                  parameters=[configured], remappings=tf + [
-                     ('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel_smooth'),
+                     ('cmd_vel', 'cmd_vel_gated'), ('cmd_vel_smoothed', 'cmd_vel_smooth'),
                  ], **common),
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='lifecycle_manager_navigation', condition=IfCondition(smooth),

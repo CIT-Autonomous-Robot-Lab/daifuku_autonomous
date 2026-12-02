@@ -173,6 +173,7 @@ from joy_buttons import (  # noqa: E402
     TUNE_MOTOR_OFF,
     TUNE_MOTOR_ON,
     TUNE_REFUSED,
+    TUNE_STOP_ZONE,
     TUNE_TELEOP_OFF,
     TUNE_TELEOP_ON,
     TunePlayer,
@@ -269,6 +270,7 @@ class JoyTeleop(Node):
         # 前の周期に再開ボタンが押されていたか。押し始めの 1 回だけ出すために持つ。
         self._resume_held = False
         self._tune = TunePlayer()
+        self._stop_zone_tune_pending = False
         # ドライバが状態を出さない構成 (driver:=raspimouse) 用の写しは MotorPower
         # が持つ。自分が投げた要求だけを数えるので、外から変えられるとずれる。
         self._motor = MotorPower(value('motor_power_start_state'))
@@ -280,8 +282,7 @@ class JoyTeleop(Node):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
         self.create_subscription(Joy, 'joy', self._on_joy, 10)
-        # 停止点で止まった巡回の再開。受けるのは機体側の waypoint_runner で、
-        # 止まっていなければ聞き流す。RViz の PC が居なくても届く。
+        # 停止点と停止領域の再開。RViz の PC が居なくても届く。
         self._resume_pub = self.create_publisher(Empty, 'waypoint/resume', 10)
 
         # ブザーは本体ドライバが購読する。買い手が居なくても publish は通るので、
@@ -292,6 +293,7 @@ class JoyTeleop(Node):
             self._buzzer_pub = self.create_publisher(Int16, 'buzzer', 10)
             self._tune_timer = self.create_timer(TUNE_PERIOD, self._tune_tick)
             self._tune_timer.cancel()  # 無音時は 100 Hz で executor を起こさない。
+            self.create_subscription(Empty, 'stop_zone/stopped', self._on_stop_zone, 10)
 
         # LED も同じくドライバが購読する。こちらは旋律ではなく現在の状態なので、
         # 変化時と 1 秒ごとの両方で出す (_publish_state と同じ枝)。
@@ -610,6 +612,13 @@ class JoyTeleop(Node):
             self.get_logger().error(message)
         self._play(TUNE_REFUSED)
 
+    def _on_stop_zone(self, _msg: Empty) -> None:
+        """A stop notice must not interrupt a motor/teleop notification."""
+        if self._tune.playing:
+            self._stop_zone_tune_pending = True
+        else:
+            self._play(TUNE_STOP_ZONE)
+
     def _tune_tick(self):
         """音の変わり目だけを /buzzer へ出す."""
         changed, frequency = self._tune.update(time.monotonic())
@@ -618,7 +627,11 @@ class JoyTeleop(Node):
             message.data = frequency
             self._buzzer_pub.publish(message)
         if not self._tune.playing:
-            self._tune_timer.cancel()
+            if self._stop_zone_tune_pending:
+                self._stop_zone_tune_pending = False
+                self._play(TUNE_STOP_ZONE)
+            else:
+                self._tune_timer.cancel()
 
     def stop(self):
         """終了時に最後の指令と最後の音をゼロにしておく.
