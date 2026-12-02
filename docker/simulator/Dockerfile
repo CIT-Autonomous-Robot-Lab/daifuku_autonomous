@@ -81,7 +81,7 @@ RUN source /opt/ros/humble/setup.bash \
     && source /opt/ros2_rust_ws/install/local_setup.bash \
     && cd /opt/usim_vtc_ws \
     && colcon build --parallel-workers "${BUILD_JOBS}" \
-         --packages-select daifuku_config daifuku_bringup raspicat_driver daifuku_robot \
+         --packages-up-to daifuku_config daifuku_bringup raspicat_driver daifuku_robot \
                            daifuku_perception daifuku_localization daifuku_navigation \
                            daifuku_mapping daifuku_maps \
                            emcl2 raspicat_description vi_planner \

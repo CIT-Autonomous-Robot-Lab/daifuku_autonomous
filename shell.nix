@@ -85,6 +85,7 @@ pkgs.mkShell ({
     (pkgs.rosPackages.humble.buildEnv {
       paths = with pkgs.rosPackages.humble; [
         (pkgs.lib.hiPrio launchTesting)
+        pkgs.python3Packages.pillow
         (pkgs.colcon.withExtensions (with pkgs.python3Packages; [
           colcon-cargo
           colcon-ros-cargo

@@ -56,7 +56,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            cargo git-lfs python3-pip python3-pytest python3-numpy \
+            cargo git-lfs python3-pip python3-pytest python3-numpy python3-pil \
             "ros-${ROS_DISTRO}-ament-cmake-python" "ros-${ROS_DISTRO}-ament-cmake-pytest" \
             "ros-${ROS_DISTRO}-ament-lint-auto" "ros-${ROS_DISTRO}-ament-cmake-copyright" \
             "ros-${ROS_DISTRO}-ament-cmake-flake8" "ros-${ROS_DISTRO}-ament-cmake-lint-cmake" \

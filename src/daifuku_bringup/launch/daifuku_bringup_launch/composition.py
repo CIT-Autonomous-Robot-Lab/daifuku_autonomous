@@ -120,6 +120,7 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
     navigation = common | {name: LaunchConfiguration(name) for name in [
         'map', 'params_file', 'params_dir', 'bond_params_file', 'velocity_smoother',
     ]}
+    navigation['costmap_yaml'] = LaunchConfiguration('costmap_yaml', default='')
     localization_names = LOCALIZATION_PARAMETER_ARGUMENTS + (
         'map_loc', 'map_pcd', 'emcl2_executable', 'emcl2_node_name', 'leveling',
         'emcl3d_compute_backend', 'emcl3d_map_source',
@@ -152,6 +153,9 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
             'targets': list(LOCALIZATION_PARAMETER_ARGUMENTS),
         }),
         OpaqueFunction(function=nav2_params.resolve_map),
+        OpaqueFunction(function=nav2_params.resolve_costmap, kwargs={
+            'fixed_site': site is not None,
+        }),
         OpaqueFunction(function=params.sentinel_actions, kwargs={
             'package': 'daifuku_navigation', 'config_root': navigation_root,
             'packages': ['daifuku_perception', 'daifuku_localization', 'daifuku_navigation'],

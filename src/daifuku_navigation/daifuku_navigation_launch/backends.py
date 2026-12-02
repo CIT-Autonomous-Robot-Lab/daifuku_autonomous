@@ -111,12 +111,20 @@ def validate_vi_package(context, *args, **kwargs):
             'Import value_iteration3 (vcs import . < daifuku_autonomous.repos) and '
             'build it (colcon build --packages-select vi_planner) before launching.'
         ) from exc
-    if value(context, 'localization') != 'vi':
-        manifest = ElementTree.parse(share / 'package.xml')
-        if manifest.find('./export/stamped_external_pose') is None:
-            raise RuntimeError(
-                'This vi_planner build cannot expire TF-derived robot poses. '
-                'Update value_iteration3 and rebuild vi_planner before using external '
-                'localization.'
-            )
+    external = value(context, 'localization') != 'vi'
+    costmap = bool(context.launch_configurations.get('costmap_yaml'))
+    if not (external or costmap):
+        return []
+    manifest = ElementTree.parse(share / 'package.xml')
+    if external and manifest.find('./export/stamped_external_pose') is None:
+        raise RuntimeError(
+            'This vi_planner build cannot expire TF-derived robot poses. '
+            'Update value_iteration3 and rebuild vi_planner before using external '
+            'localization.'
+        )
+    if costmap and manifest.find('./export/static_costmap') is None:
+        raise RuntimeError(
+            'This vi_planner build cannot accept a static costmap. '
+            'Build the costmap-capable value_iteration3 worktree before setting site.map.costmap.'
+        )
     return []

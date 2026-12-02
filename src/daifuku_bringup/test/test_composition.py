@@ -18,12 +18,14 @@ from pathlib import Path
 from daifuku_config import params
 from launch import LaunchContext
 from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.actions import OpaqueFunction
 from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
 import pytest
 import rclpy
 import yaml
 
 from daifuku_bringup_launch import composition, navigation_args
+from daifuku_navigation_launch import nav2_params
 
 
 def test_fixed_site_rejects_another_override():
@@ -49,6 +51,64 @@ def test_fixed_site_ignores_global_site_and_environment(monkeypatch, tmp_path):
             action.execute(context)
     # Then: site identity comes from the entry, not either global selector.
     assert context.launch_configurations['overrides'] == '19f'
+
+
+@pytest.mark.parametrize('site,declared,enabled', [
+    ('19f', True, True), ('19f', False, False), (None, True, False),
+])
+def test_only_fixed_site_declaration_enables_static_costmap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, site: str | None,
+    declared: bool, enabled: bool,
+) -> None:
+    override = tmp_path / 'overrides.yaml'
+    layer = {'navigation': 'map.yaml', 'localization': 'map.yaml'}
+    if declared:
+        layer['costmap'] = 'costs.yaml'
+    override.write_text(yaml.safe_dump({'site': {'map': layer}}))
+    (tmp_path / 'maps').mkdir()
+    costmap = tmp_path / 'maps' / 'costs.yaml'
+    costmap.touch()
+    monkeypatch.setattr('daifuku_config.layers.overrides_path', lambda _: str(override))
+    monkeypatch.setattr(nav2_params, 'get_package_share_directory', lambda _: str(tmp_path))
+    context = LaunchContext()
+    for action in composition.generate_navigation(site).entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    context.launch_configurations['costmap_yaml'] = '/injected.yaml'
+    if site is None:
+        context.launch_configurations['extra_params_file'] = str(override)
+
+    actions = composition._assemble_navigation(context, site=site)
+    resolve = next(action for action in actions if isinstance(action, OpaqueFunction)
+                   and action._OpaqueFunction__function is nav2_params.resolve_costmap)
+    for action in resolve.execute(context):
+        action.execute(context)
+    navigation = next(
+        child for action in actions if isinstance(action, GroupAction)
+        for child in action.get_sub_entities()
+        if isinstance(child, IncludeLaunchDescription)
+        and 'costmap_yaml' in dict(child.launch_arguments)
+    )
+    value = dict(navigation.launch_arguments)['costmap_yaml']
+
+    assert perform_substitutions(context, normalize_to_list_of_substitutions(value)) == (
+        str(costmap) if enabled else ''
+    )
+
+
+def test_fixed_site_cannot_enable_costmap_from_extra_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    primary = tmp_path / 'overrides.yaml'
+    primary.write_text('site:\n  map:\n    navigation: map.yaml\n    localization: map.yaml\n')
+    extra = tmp_path / 'extra.yaml'
+    extra.write_text('site:\n  map:\n    costmap: other/costs.yaml\n')
+    monkeypatch.setattr('daifuku_config.layers.overrides_path', lambda _: str(primary))
+    context = LaunchContext()
+    context.launch_configurations.update(overrides='19f', extra_params_file=str(extra))
+
+    with pytest.raises(RuntimeError, match='must not change fixed-site metadata'):
+        composition.validate_site(context, site='19f')
 
 
 @pytest.mark.parametrize('site,autostart,expected', [
@@ -154,7 +214,6 @@ def test_compute_backend_environment_and_explicit_override_reach_localization(
 
 def test_navigation_sentinel_watches_new_custom_fragments(tmp_path, monkeypatch):
     from daifuku_config.config_sentinel import ConfigSentinel
-    from launch.actions import OpaqueFunction
     from launch_ros.actions import Node
     from launch_ros.utilities import evaluate_parameters
 

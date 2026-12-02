@@ -16,8 +16,8 @@ import os
 
 from daifuku_config import params
 from launch import LaunchContext, LaunchDescription, Substitution
-from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction
-from launch.conditions import IfCondition, UnlessCondition
+from launch.actions import DeclareLaunchArgument, GroupAction, OpaqueFunction, Shutdown
+from launch.conditions import IfCondition, LaunchConfigurationNotEquals, UnlessCondition
 from launch.substitutions import LaunchConfiguration as LC
 from launch.substitutions import PythonExpression
 from launch_ros.actions import Node, PushRosNamespace, SetParametersFromFile
@@ -40,6 +40,13 @@ class ExternalPoseMaxAge(Substitution):
         return str(vi.get('external_pose_max_age_sec', default_max_age))
 
 
+class StaticCostmapTopic(Substitution):
+    """地図未指定時は VI に購読先を渡さない."""
+
+    def perform(self, context: LaunchContext) -> str:
+        return 'vi_costmap' if LC('costmap_yaml').perform(context) else ''
+
+
 def generate_launch_description():
     root = params.config_root('daifuku_navigation')
     sim = LC('use_sim_time')
@@ -59,6 +66,7 @@ def generate_launch_description():
     }
     return LaunchDescription([
         DeclareLaunchArgument('map'),
+        DeclareLaunchArgument('costmap_yaml', default_value=''),
         DeclareLaunchArgument('map_server_backend', default_value='vq', choices=['vq', 'nav2']),
         DeclareLaunchArgument('namespace', default_value=''),
         DeclareLaunchArgument('use_namespace', default_value='false'),
@@ -102,6 +110,12 @@ def generate_launch_description():
             Node(package='daifuku_navigation', executable='tf_pose.py',
                  condition=UnlessCondition(vi_localization), remappings=tf,
                  parameters=[{'use_sim_time': sim}], **common),
+            Node(package='daifuku_navigation', executable="static_costmap.py",
+                 condition=LaunchConfigurationNotEquals('costmap_yaml', ''),
+                 parameters=[{
+                     'use_sim_time': sim,
+                     'yaml_filename': ParameterValue(LC('costmap_yaml'), value_type=str),
+                 }], output='screen', on_exit=Shutdown(reason='static_costmap stopped')),
             Node(package='vi_planner', executable='vi_planner', name='vi_planner',
                  parameters=[configured, {
                      'use_sim_time': sim, 'standalone': True, 'follow': True,
@@ -112,6 +126,7 @@ def generate_launch_description():
                      'external_pose_max_age_sec': ParameterValue(
                          ExternalPoseMaxAge(), value_type=float,
                      ),
+                     'costmap_topic': ParameterValue(StaticCostmapTopic(), value_type=str),
                      'scan_topic': LC('scan_topic'),
                  }], remappings=tf + [('cmd_vel', PythonExpression([
                      "'cmd_vel_nav' if '", smooth,
