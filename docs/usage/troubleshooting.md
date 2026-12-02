@@ -222,8 +222,14 @@ ros2 param get /lifecycle_manager_localization bond_timeout
 ## Mid-360のスキャンが「古すぎる」と拒否される
 
 `message filter dropping message` や、TF・コストマップでスタンプが未来／過去に
-ずれている旨のログが、起動から数分後に出る場合です。Mid-360がPTP同期していないため、
-デバイス内蔵時計がPiのシステム時計に対して毎分数秒ずれていくことが原因です。
+ずれている旨のログが、起動から数分後に出る場合です。Mid-360の時計がPiのシステム時計から
+ずれています。一度PTPで同期したMid-360は、マスターが止まると自分の時計のまま
+動き続けます。まずPi 5のgPTPマスターが動いているか確認してください
+（[時刻同期](../setup/lidar.md#時刻同期)）。
+
+```bash
+systemctl is-active livox-phc2sys livox-ptp4l
+```
 
 `lidar:=mid360`では`daifuku_perception`の`src/restamp_scan.py`が受信時刻でスタンプを
 打ち直します（**navigation / mapping が立てる段**）。中継が動いているか確認してください。

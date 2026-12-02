@@ -34,9 +34,9 @@ navigationを起動し直しても、LiDARの初期化を待つ必要はなく�
 （止めるのはモーター電源）。
 配線と設定は[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md#駆動と停止の理由)。
 
-Mid-360は時刻同期がないためスタンプが実時計からずれていきます。`restamp_scan.py`が
+Mid-360はPi 5をgPTPマスターとしてPiの時計に合わせます。`restamp_scan.py`が
 `/scan_mid360_prestamp`を受信時刻で打ち直して`/scan_raw`へ流し、以降は2D LiDARと同じ
-経路になります。詳細は[LiDARとオドメトリ](../setup/lidar.md#タイムスタンプの打ち直し)を
+経路になります。詳細は[LiDARとオドメトリ](../setup/lidar.md#時刻同期)を
 参照してください。
 
 ## 自前パッケージの分担

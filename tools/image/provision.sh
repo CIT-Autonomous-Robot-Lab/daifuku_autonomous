@@ -19,6 +19,7 @@
 #   * DDS向けのカーネルパラメータとFast DDSプロファイルの指定
 #   * スワップ（価値反復プランナがPi 4の4GBに収まらないことがある）
 #   * 時刻同期、ユーザーの所属グループ、リポジトリの取得
+#   * Mid-360向けのgPTPマスター（Pi 5のみ）
 set -Eeuo pipefail
 
 LOG_FILE="${DAIFUKU_LOG_FILE:-/var/log/daifuku-provision.log}"
@@ -411,6 +412,27 @@ if [[ -f "${RULES_SRC}" ]]; then
   rm -f /etc/udev/rules.d/99-daifuku-pi5.rules
 else
   soft_fail "${RULES_SRC} が見つかりません（リポジトリの取得に失敗している）"
+fi
+
+# Pi 5 だけ。Mid-360 は gPTP マスターを探し、見つかればその時刻で点群に
+# スタンプを付ける。マスターが無いあいだはドライバが受信時刻で代用するが、
+# 一度同期したあとは止めても PTP 時刻のまま自走するので、常駐させておく。
+# Pi 5 の eth0 はハードウェアタイムスタンプを持つ。phc2sys が eth0 の PHC を
+# システム時計へ追従させ、ptp4l がそれを配る。Pi 4 (bcmgenet) は持たない。
+if [[ "${DAIFUKU_MODEL}" == "pi5" ]]; then
+  step "Mid-360の時刻同期(gPTPマスター)を導入"
+  PTP_SRC="${WORKSPACE}/tools/image/ptp"
+  if [[ -d "${PTP_SRC}" ]]; then
+    { apt_install linuxptp &&
+      install -m 0644 "${PTP_SRC}/livox-gptp-master.cfg" /etc/linuxptp/livox-gptp-master.cfg &&
+      install -m 0644 "${PTP_SRC}/livox-phc2sys.service" "${PTP_SRC}/livox-ptp4l.service" \
+        /etc/systemd/system/ &&
+      systemctl daemon-reload &&
+      systemctl enable --now livox-phc2sys.service livox-ptp4l.service; } ||
+      soft_fail "gPTPマスターの導入"
+  else
+    soft_fail "${PTP_SRC} が見つかりません（リポジトリの取得に失敗している）"
+  fi
 fi
 
 # Pi 5 だけ。RP1 の clk_pwm0 は親クロックが選ばれておらずレート 0 のままなので、

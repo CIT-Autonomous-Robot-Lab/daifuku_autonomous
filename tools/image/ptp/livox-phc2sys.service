@@ -1,0 +1,14 @@
+# tools/image/provision.sh が /etc/systemd/system/ へ置く。
+# eth0 のハードウェア時計 (PHC) をシステム時計へ追従させる。-O 0 で UTC のまま配る。
+[Unit]
+Description=Drive the eth0 PTP clock from the system clock (Livox Mid-360 gPTP master)
+BindsTo=sys-subsystem-net-devices-eth0.device
+After=sys-subsystem-net-devices-eth0.device chrony.service
+
+[Service]
+ExecStart=/usr/sbin/phc2sys -s CLOCK_REALTIME -c eth0 -O 0 -l 5
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
