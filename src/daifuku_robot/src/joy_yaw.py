@@ -20,6 +20,7 @@ from typing import Final
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.subscription import Subscription
 from rclpy.time import Time
 from sensor_msgs.msg import Imu
 
@@ -31,14 +32,32 @@ MAX_AGE_NS: Final = 250_000_000
 class YawTracking:
     """旋回入力で目標方位を進め、十字キー直進中はその方位を保持する."""
 
-    def __init__(self, node: Node) -> None:
+    def __init__(self, node: Node, enabled: bool) -> None:
+        self._node = node
         self._clock = node.get_clock()
         self._imu_stamp = 0
         self._odom: tuple[int, float] | None = None
         self._reference = 0.0
         self._mode: tuple[int, int] | None = None
-        node.create_subscription(Imu, '/imu/mid360', self._on_imu, qos_profile_sensor_data)
-        node.create_subscription(Odometry, '/odom', self._on_odom, qos_profile_sensor_data)
+        self._subscriptions: tuple[Subscription, ...] = ()
+        self.set_enabled(enabled)
+
+    def set_enabled(self, enabled: bool) -> None:
+        """手動走行中だけ方位補正用のセンサーを購読する."""
+        if not enabled:
+            for subscription in self._subscriptions:
+                self._node.destroy_subscription(subscription)
+            self._subscriptions = ()
+            self._imu_stamp = 0
+            self._odom = None
+            self.reset()
+        elif not self._subscriptions:
+            self._subscriptions = (
+                self._node.create_subscription(
+                    Imu, '/imu/mid360', self._on_imu, qos_profile_sensor_data),
+                self._node.create_subscription(
+                    Odometry, '/odom', self._on_odom, qos_profile_sensor_data),
+            )
 
     def reset(self) -> None:
         """欠測や停止を跨いで目標方位を持ち越さない."""

@@ -247,7 +247,6 @@ class JoyTeleop(Node):
         # 不感帯の外側で min_speed に飛ぶ段差を持つので、そこも一緒に均される。
         self._linear_ramp = RateLimiter(value('linear_accel'), value('linear_decel'))
         self._angular_ramp = RateLimiter(value('angular_accel'), value('angular_decel'))
-        self._yaw_tracking = YawTracking(self) if bool(value('yaw_tracking')) else None
         self._button_toggle = int(value('button_toggle'))
         self._button_motor = int(value('button_motor'))
         self._button_boost = int(value('button_boost'))
@@ -259,6 +258,7 @@ class JoyTeleop(Node):
 
         self._latch = HoldLatch(float(value('hold_seconds')))
         self._enabled = bool(value('start_enabled'))
+        self._yaw_tracking = YawTracking(self, self._enabled) if value('yaw_tracking') else None
         self._axes = []
         self._buttons = []
         self._joy_at = None
@@ -473,8 +473,6 @@ class JoyTeleop(Node):
     def _set_enabled(self, enabled):
         """Teleop の入/切を切り替える。音は呼び手が鳴らす."""
         self._enabled = enabled
-        if self._yaw_tracking is not None:
-            self._yaw_tracking.reset()
         now = time.monotonic()
         if enabled:
             # 走行中のゴールは取り消さない。手動指令が優先度で勝ち、teleop を
@@ -488,6 +486,8 @@ class JoyTeleop(Node):
             self._cmd_pub.publish(Twist())
         else:
             self._stop_until = now + self._stop_tail
+        if self._yaw_tracking is not None:
+            self._yaw_tracking.set_enabled(enabled)
         self._publish_state()
         self.get_logger().info('teleop %s' % ('on' if enabled else 'off'))
 

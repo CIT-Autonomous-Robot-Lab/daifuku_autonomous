@@ -24,9 +24,11 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 import launch_testing.actions
 import launch_testing.util
+from nav_msgs.msg import Odometry
 import pytest
 import rclpy
-from sensor_msgs.msg import Joy
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Imu, Joy
 from std_msgs.msg import Empty, Int16
 
 
@@ -40,6 +42,7 @@ def generate_test_description() -> tuple[LaunchDescription, dict[str, Node]]:
             ('joy', '/dpad_test/joy'), ('cmd_vel_teleop', '/dpad_test/cmd_vel'),
             ('buzzer', '/dpad_test/buzzer'), ('motor_power', '/dpad_test/motor_power'),
             ('stop_zone/stopped', '/dpad_test/zone_stopped'),
+            ('/imu/mid360', '/dpad_test/imu'), ('/odom', '/dpad_test/odom'),
         ],
     )
     return LaunchDescription([
@@ -55,6 +58,8 @@ class TestJoyTeleop(unittest.TestCase):
         rclpy.init()
         node = rclpy.create_node('dpad_test')
         publisher = node.create_publisher(Joy, '/dpad_test/joy', 10)
+        imu = node.create_publisher(Imu, '/dpad_test/imu', qos_profile_sensor_data)
+        odom = node.create_publisher(Odometry, '/dpad_test/odom', qos_profile_sensor_data)
         stopped = node.create_publisher(Empty, '/dpad_test/zone_stopped', 10)
         received: list[Twist] = []
         node.create_subscription(Twist, '/dpad_test/cmd_vel', received.append, 10)
@@ -64,6 +69,15 @@ class TestJoyTeleop(unittest.TestCase):
         )
         joy = Joy(axes=[0.0] * 6, buttons=[0] * 15)
         timer = node.create_timer(0.05, lambda: publisher.publish(joy))
+
+        def wait_for_yaw_subscriptions(expected: int) -> None:
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                counts = (imu.get_subscription_count(), odom.get_subscription_count())
+                if counts == (expected, expected):
+                    return
+                rclpy.spin_once(node, timeout_sec=0.05)
+            pytest.fail(f'IMU/odom subscribers: expected {expected} each, got {counts}')
 
         def wait_for_tune(expected: list[int]) -> None:
             deadline = time.monotonic() + 3.0
@@ -94,6 +108,7 @@ class TestJoyTeleop(unittest.TestCase):
             wait_for_velocity((0.0, 0.0))
             joy.buttons[6] = 0
             wait_for_tune([1397, 1976, 0])
+            wait_for_yaw_subscriptions(1)
             assert stopped.get_subscription_count() == 1
             stopped.publish(Empty())
             wait_for_tune([1568, 0, 1568, 0])
@@ -135,6 +150,18 @@ class TestJoyTeleop(unittest.TestCase):
             wait_for_velocity((0.0, 0.0))
             joy.buttons[11] = 1
             wait_for_velocity((0.8, 0.0))
+
+            joy.buttons[6] = 1
+            wait_for_tune([1976, 1397, 0])
+            joy.buttons[6] = 0
+            wait_for_velocity((0.0, 0.0))
+            wait_for_yaw_subscriptions(0)
+            joy.buttons[6] = 1
+            wait_for_tune([1397, 1976, 0])
+            joy.buttons[6] = 0
+            wait_for_yaw_subscriptions(1)
+            wait_for_velocity((0.8, 0.0))
+
             timer.cancel()  # /joy の受信断でも停止する
             wait_for_velocity((0.0, 0.0))
 
