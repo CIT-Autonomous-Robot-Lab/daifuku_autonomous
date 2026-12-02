@@ -14,7 +14,6 @@
 """Public CLI routing without ROS or a container engine."""
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -23,17 +22,14 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from daifuku_sim.cli import main
-from daifuku_sim.vtc import cli as vtc_cli
 from daifuku_sim import worlds
 
 
 @pytest.mark.parametrize('arguments', [
     [],
     ['--help'],
-    ['vtc', '--help'],
-    ['vtc', 'run', '--help'],
-    ['vtc', 'video', '--help'],
     ['tsukuba2025', '--help'],
+    ['tsukuba2026', '--help'],
     ['19f', '--help'],
 ])
 def test_help_needs_no_simulator_or_video_dependencies(arguments: list[str]) -> None:
@@ -62,10 +58,8 @@ def test_help_needs_no_simulator_or_video_dependencies(arguments: list[str]) -> 
 @pytest.mark.parametrize('arguments', [
     ['unknown'],
     ['vtc'],
-    ['vtc', 'unknown'],
-    ['vtc', 'run', '--tolerance', 'nan'],
-    ['vtc', 'run', '--goal', 'invalid'],
-    ['vtc', 'run', '--survey', '1,2'],
+    ['vtc', 'run'],
+    ['vtc', 'video'],
     ['tsukuba2025', '--goal-timeout', 'nan'],
     ['tsukuba2025', '--course-timeout', '0'],
     ['tsukuba2025', '--end-index', '151'],
@@ -84,48 +78,6 @@ def test_invalid_commands_fail_before_creating_run_data(
     # Then: argument parsing rejects it without starting a workflow.
     assert result.returncode == 2
     assert not list(tmp_path.iterdir())
-
-
-@pytest.mark.parametrize('legacy', [False, True])
-def test_run_dispatch_preserves_result_and_exit_code(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], legacy: bool,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Given: an explicit invalid asset checkout, requiring no external services.
-    run_dir = tmp_path / 'run'
-    builtin_world = tmp_path / 'worlds' / 'vtc'
-    builtin_world.mkdir(parents=True)
-    (builtin_world / 'world.sdf').write_text('<sdf version="1.6"/>')
-    monkeypatch.setattr(worlds, 'WORLDS', builtin_world.parent)
-    arguments = [
-        '--usim-root', str(tmp_path / 'missing'),
-        '--run-dir', str(run_dir),
-    ]
-    # When: either the unified command or the retained alias runs the workflow.
-    code = vtc_cli.main(arguments) if legacy else main(['vtc', 'run', *arguments])
-    # Then: the real workflow writes the same classified verdict and summary.
-    result = json.loads((run_dir / 'result.json').read_text(encoding='utf-8'))
-    summary = json.loads(capsys.readouterr().out)
-    assert code == result['exit_code'] == summary['exit_code'] == 2
-    assert result['schema'] == 'daifuku-usim-vtc/1'
-    assert result['status'] == summary['status'] == 'FAIL'
-    assert result['stage'] == summary['stage'] == 'preflight'
-    assert result['cleanup'] == {'engine_calls': False}
-
-
-@pytest.mark.parametrize('legacy', [False, True])
-def test_video_dispatch_reports_missing_input_without_creating_output(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], legacy: bool,
-) -> None:
-    # Given: no recorded telemetry exists.
-    output = tmp_path / 'video.mp4'
-    arguments = [str(tmp_path / 'missing.jsonl'), str(output)]
-    # When: either video command invokes the real renderer.
-    code = vtc_cli.video_main(arguments) if legacy else main(['vtc', 'video', *arguments])
-    # Then: the input error retains exit code 2 and does not create a movie.
-    assert code == 2
-    assert capsys.readouterr().err
-    assert not output.exists()
 
 
 @pytest.mark.parametrize('name', ['19f', 'warehouse', 'second_floor'])

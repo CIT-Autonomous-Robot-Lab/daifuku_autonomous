@@ -24,7 +24,6 @@ from tempfile import TemporaryDirectory
 from typing import Final, TypedDict
 
 from filelock import FileLock
-from .complete_scene import prepare
 
 RESOURCE_BASE: Final = Path(sys.prefix) / 'share' / 'daifuku-vtc'
 
@@ -68,8 +67,3 @@ def default_usim_root() -> Path:
                 ], check=True)
                 _ = checkout.replace(root)
     return root
-
-
-def prepare_default_world(root: Path, engine: str) -> None:
-    """Prepare the complete geographic scene rather than the terrain-only Blender subset."""
-    prepare(root, engine)

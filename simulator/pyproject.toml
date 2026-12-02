@@ -17,8 +17,6 @@ test = ["pytest>=8.0", "numpy==1.26.4", "usd-core==25.5.1"]
 
 [project.scripts]
 daifuku-sim = "daifuku_sim.cli:main"
-daifuku-vtc = "daifuku_sim.vtc.cli:main"
-daifuku-vtc-video = "daifuku_sim.vtc.cli:video_main"
 [tool.uv.sources]
 usim = { git = "https://github.com/NOPLAB/usim.git", rev = "9b233a9406b6c83db08538e016e3115cc3b6805b" }
 usim-gazebo = { git = "https://github.com/NOPLAB/usim.git", rev = "9b233a9406b6c83db08538e016e3115cc3b6805b", subdirectory = "packages/gazebo" }
