@@ -108,3 +108,73 @@ def test_navigation_has_one_vi_with_selected_tf_owner(
     assert parameters['external_pose_max_age_sec'] == max_age
     assert parameters['standalone'] is True
     assert parameters['follow'] is True
+
+
+@pytest.mark.parametrize('costmap_yaml', ['', '/maps/site costs.yaml'])
+def test_navigation_resolves_static_costmap_publisher_and_vip_topic_together(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, costmap_yaml: str,
+) -> None:
+    root = Path(get_package_share_directory('daifuku_navigation'))
+    module = _load(root / 'launch/navigation.launch.py')
+    monkeypatch.setattr(params, 'config_root', lambda package: str(tmp_path))
+    source = tmp_path / 'parameters.yaml'
+    source.write_text('vi_planner:\n  ros__parameters:\n    costmap_multiplier: 2.5\n')
+    context = LaunchContext()
+    context.launch_configurations.update(
+        params_file=str(source), map='/planning.yaml', costmap_yaml=costmap_yaml,
+    )
+    description = module.generate_launch_description()
+    for action in description.entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    group = next(action for action in description.entities if isinstance(action, GroupAction))
+    nodes = [action for action in group.get_sub_entities() if isinstance(action, Node)]
+
+    sender = next(node for node in nodes if node.node_executable == 'static_costmap.py')
+    planner = next(node for node in nodes if node.node_package == 'vi_planner')
+    context.extend_locals({'ros_specific_arguments': {
+        'name': '__node:=vi_planner', 'ns': '__ns:=/',
+    }})
+    planner._perform_substitutions(context)
+    arguments = [perform_substitutions(context, arg) for arg in planner.cmd[1:]]
+    files = [arguments[index + 1] for index, arg in enumerate(arguments)
+             if arg == '--params-file']
+
+    assert sender.condition.evaluate(context) is bool(costmap_yaml)
+    base, owned = (yaml.safe_load(Path(path).read_text()) for path in files)
+    assert base['vi_planner']['ros__parameters']['costmap_multiplier'] == 2.5
+    planner_values = next(iter(owned.values()))['ros__parameters']
+    assert planner_values['costmap_topic'] == ('vi_costmap' if costmap_yaml else '')
+
+
+@pytest.mark.parametrize('path,error', [
+    ('/absolute.yaml', '相対パス'),
+    ('../other.yaml', '相対パス'),
+    ('missing.yaml', 'YAML がありません'),
+])
+def test_site_costmap_requires_existing_path_relative_to_installed_maps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str, error: str,
+) -> None:
+    from daifuku_navigation_launch import nav2_params
+
+    monkeypatch.setattr(nav2_params, 'site_meta', lambda _: {'map': {'costmap': path}})
+    monkeypatch.setattr(nav2_params, 'get_package_share_directory', lambda _: str(tmp_path))
+
+    with pytest.raises(nav2_params.CostmapPathError, match=error):
+        nav2_params.resolve_costmap(LaunchContext(), fixed_site=True)
+
+
+def test_configured_costmap_rejects_a_planner_that_cannot_consume_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from daifuku_navigation_launch import backends
+
+    (tmp_path / 'package.xml').write_text(
+        '<package><export><stamped_external_pose/></export></package>',
+    )
+    monkeypatch.setattr(backends, 'get_package_share_directory', lambda _: str(tmp_path))
+    context = LaunchContext()
+    context.launch_configurations.update(localization='emcl2', costmap_yaml='costs.yaml')
+
+    with pytest.raises(RuntimeError, match='cannot accept a static costmap'):
+        backends.validate_vi_package(context)

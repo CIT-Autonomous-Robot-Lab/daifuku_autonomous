@@ -19,11 +19,14 @@
 """
 
 import os
+from pathlib import Path
+from typing import Final
 
 from ament_index_python.packages import get_package_share_directory
 from daifuku_config import value
 from daifuku_config.overlay import fragment_owners, navigation_fragments
 from daifuku_config.params import config_root, load, site_meta, site_name
+from launch import LaunchContext
 from launch.actions import LogInfo, SetLaunchConfiguration
 
 
@@ -71,6 +74,7 @@ _MAP_ARGS = {'navigation': 'map', 'localization': 'map_loc'}
 # **それ以外の構成では読まないので任意** (2D の 2 枚と違って書き忘れが黙って走る
 # 相手が居ない)。emcl3d を選んだのに決まらなければ resolve_map が落とす。
 POINTCLOUD_KEY = 'pointcloud'
+COSTMAP_KEY: Final = 'costmap'
 
 _MAP_EXAMPLE = (
     '  site:\n'
@@ -106,13 +110,13 @@ def declared_maps(context):
             '役ごとに 2 枚書きます。\n' + _MAP_EXAMPLE
             + '同じ地図で走らせるときも 2 行とも書いてください。'
         )
-    unknown = sorted(k for k in declared if k not in MAP_ROLES + (POINTCLOUD_KEY,))
+    unknown = sorted(k for k in declared if k not in MAP_ROLES + (POINTCLOUD_KEY, COSTMAP_KEY))
     if unknown:
         raise RuntimeError(
             f'overrides:{site} の site: map: に知らない役があります: '
             f"{', '.join(unknown)}\n"
             f"書けるのは {' / '.join(MAP_ROLES)} の 2 つと、任意の "
-            f'{POINTCLOUD_KEY} (localization:=emcl3d の PCD) だけです。\n'
+            f'{POINTCLOUD_KEY} (localization:=emcl3d の PCD) / {COSTMAP_KEY} だけです。\n'
             + _MAP_EXAMPLE
         )
     missing = [r for r in MAP_ROLES if not str(declared.get(r) or '').strip()]
@@ -123,6 +127,29 @@ def declared_maps(context):
             '書き忘れがもう一方の地図で黙って走る形になります。\n' + _MAP_EXAMPLE
         )
     return {role: _map_path(declared[role]) for role in MAP_ROLES}
+
+
+class CostmapPathError(RuntimeError):
+    """固定サイトで宣言したコスト地図のパスが不正."""
+
+
+def resolve_costmap(context: LaunchContext, *, fixed_site: bool) -> list[SetLaunchConfiguration]:
+    """固定サイトの宣言だけを採用し、無指定時も外からの値を引き継がない."""
+    if not fixed_site:
+        return [SetLaunchConfiguration('costmap_yaml', '')]
+    maps = site_meta(context).get('map') or {}
+    if COSTMAP_KEY not in maps:
+        return [SetLaunchConfiguration('costmap_yaml', '')]
+    declared = maps[COSTMAP_KEY]
+    if not isinstance(declared, str) or not declared.strip():
+        raise CostmapPathError('site.map.costmap は maps/ からの相対パスが必要です')
+    relative = Path(declared)
+    if relative.is_absolute() or '..' in relative.parts:
+        raise CostmapPathError(f'site.map.costmap は maps/ からの相対パスが必要です: {declared}')
+    path = Path(get_package_share_directory('daifuku_maps')) / 'maps' / relative
+    if not path.is_file():
+        raise CostmapPathError(f'site.map.costmap の YAML がありません: {path}')
+    return [SetLaunchConfiguration('costmap_yaml', str(path))]
 
 
 def resolve_map(context, *args, **kwargs):

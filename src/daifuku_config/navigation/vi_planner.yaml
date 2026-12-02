@@ -1,4 +1,4 @@
-# 共通VI設定。場所別調整は ../sites/、詳細は ../README.md。
+# 共通VI設定。場所別調整と静的コスト地図の有効化は ../sites/、詳細は ../README.md。
 # 「既定」はノード宣言値。コメント化した項目は既定値の参照用。
 vi_planner:
   ros__parameters:
@@ -10,6 +10,7 @@ vi_planner:
     theta_cell_num: 60           # 既定 60: 姿勢分割数。360の約数にする
     map_penalty_radius: 0.4     # 既定 0.2 [m]: 地図障害物のペナルティ帯半径
     map_penalty: 10000          # 既定 10000: 地図障害物近傍のペナルティ
+    costmap_multiplier: 1.0    # 既定 1.0: 静的コスト地図を配信する場所での画素値の倍率
     scan_penalty_radius: 0.4    # 既定 0.1 [m]: スキャン障害物のペナルティ帯半幅
     scan_penalty: 10000         # 既定 10000: スキャンのペナルティ。0で無効
     # scan_collision_radius: 0.2  # 既定 0.2 [m]: greedy追従で行動を棄却する円形の機体半径。0で無効

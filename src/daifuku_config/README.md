@@ -129,6 +129,7 @@ daifuku_navigation:
 | `navigation` | `map` | `/map`。VI の計画用。進入禁止区域を塗った地図を使える |
 | `localization` | `map_loc` | `/map_loc`。実測のままの自己位置推定用 |
 | `pointcloud`（任意） | `map_pcd` | `localization:=emcl3d` の PCD 地図 |
+| `costmap`（任意） | — | VI の静的コスト地図 YAML。`maps/` からの相対パスのみ |
 
 `site.map` を書くなら 2D の 2 役は同じ地図でも両方明記します。
 明示した `map:=` / `map_loc:=` は、その役の宣言と同じファイルでなければ起動できません。
@@ -166,6 +167,39 @@ emcl3d の粒子の拡散は移動量に比例するので、既定のままで�
 既知の壁内 waypoint や地図閾値は
 [地図の説明](../daifuku_maps/maps/tsudanuma/README.md)と
 `tools/maps/verify_{map_thresholds,corridor_orientation,waypoints}.py` で確認します。
+
+### VI の静的コスト地図（任意）
+
+固定サイトで使う場合だけ、その場所の `overrides.yaml` の `site.map` に
+`costmap: <場所>/costs.yaml` を追加します。`navigation` と `localization` の指定は
+そのまま残します。VTC や既存サイトで暗黙に有効にはならず、
+`extra_params_file` からも有効化できません。
+
+`daifuku_maps/maps/<場所>/costs.yaml` は次の 3 キーだけを持ちます。
+
+```yaml
+image: costs.png
+resolution: 0.05
+origin: [-10.0, -5.0, 0.0]
+```
+
+`image` の相対パスはこの YAML があるディレクトリを基準にします。
+画像は透過なしの符号なし 8 bit グレースケール PNG、または `maxval=255` の PGM
+（P2 / P5）です。閾値処理・白黒反転・拡縮は行いません。上下の行順だけを反転し、
+地図原点側から行優先で `0–255` を送ります。`0` は追加コストなし、`1–254` は
+追加コスト、`255` は進入不可です。`/map` と幅・高さ・解像度・軸に平行な原点
+（通常 `yaw=0`）を合わせてください。通常の占有地図の白（自由空間）とは意味が異なります。
+
+配信側と VI は同じ名前空間で相対トピック `vi_costmap` を使います。
+配信は起動時の 1 回で、Reliable / Transient Local / 深さ 1 のため後から参加した
+購読者も取得できます。取得や地図照合には、このインターフェースを実装した
+`vi_planner` と `vi_costmap_msgs` が必要です。対応版の `value_iteration3` を
+同じ colcon ワークスペースでビルドするか、先にビルドして underlay として読み込みます。
+未対応の `vi_planner` では、コスト地図を指定した起動を拒否します。
+重みだけを変える場合は `daifuku_navigation.vi_planner.ros__parameters.costmap_multiplier`
+を上書きします（既定 `1.0`、有限の非負数、浮動小数点で指定）。
+`map_clear_from_scan` は無効、`dwa_lethal_penalty` は `0.0` のままにします。
+この設定は `map_penalty` を変更しません。地図 YAML や画像を更新したら launch を立て直します。
 
 ## コメントと設定の所有者
 
