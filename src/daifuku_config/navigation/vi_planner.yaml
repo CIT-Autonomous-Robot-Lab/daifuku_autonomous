@@ -24,6 +24,8 @@ vi_planner:
     # compact_sink_dir: ""       # 既定 "": 自動選択。指定時はRAM上限より優先
 
     # 経路と追従
+    boundary_recovery_radius_m: 2.0  # 既定 0.0 [m]: 通常方策に戻る脱出候補の範囲
+    boundary_recovery_blind_rear_deg: 80.0  # 既定 0.0 [deg]: 脱出時に未観測とする後方扇形の全幅
     max_rollout_steps: 10000     # 既定 10000: 経路生成の最大手数
     path_spacing: 0.05           # 既定 0.05 [m]: 出力経路の補間間隔
     control_frequency: 10.0      # 既定 10.0 [Hz]: 指令・入力処理の周期。局所計算の周期ではない
