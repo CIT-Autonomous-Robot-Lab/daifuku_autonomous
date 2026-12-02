@@ -77,8 +77,7 @@ source install/setup.bash
 
 ### 実機
 
-既定は`use_sim_time:=false`、`use_rviz:=false`。`lidar_driver`は機体と同じ
-環境変数`LIDAR_DRIVER`（未設定なら`true`）を使う。ドライバ自体はこのlaunchでは
+既定は`use_sim_time:=false`、`use_rviz:=false`。ドライバはこのlaunchでは
 起動せず、既存の`robot_bringup`から`/livox/lidar`、`/odom`、
 `odom -> base_footprint`とLiDARのTFを受け取る。`/clock`は不要。
 既存`site`は書き換えない。
@@ -92,9 +91,7 @@ docker compose exec ros2 /ros_entrypoint.sh \
   ros2 launch daifuku_bringup navigation.tsukuba2025.launch.py localization:=emcl2
 ```
 
-実機では両系統の仰角フィルタで点群の時刻を受信時刻へ直してからTF投影する。
-計画側は既存の`restamp_scan`も通す。Livoxのデバイス時計のずれを
-自己位置側だけに残さないためで、`lidar_driver:=false`では両系統とも打ち直さない。
+点群の時刻はgPTPで同期したまま両系統で使う（[時刻同期](../../../../docs/setup/lidar.md#時刻同期)）。
 この構成はMid-360専用で、2D LiDAR用ではない。
 
 初期位置は地図座標の`/initialpose`へ与える。RVizを使うときだけ
@@ -116,7 +113,6 @@ docker compose exec ros2 /ros_entrypoint.sh ros2 topic pub --once /initialpose \
 ros2 launch daifuku_bringup navigation.tsukuba2025.launch.py use_sim_time:=true localization:=emcl2
 ```
 
-この場合の`lidar_driver`は既定`false`となり、点群とスキャンの時刻を保持する。
 事前に対応するusimワールド、`/clock`、`/livox/lidar`、`/odom`、
 `odom -> base_footprint`とLiDARのTFを供給する。シミュレータ自体は起動しない。
 

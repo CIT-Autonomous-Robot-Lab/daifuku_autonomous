@@ -231,33 +231,6 @@ ros2 param get /lifecycle_manager_localization bond_timeout
 systemctl is-active livox-phc2sys livox-ptp4l
 ```
 
-`lidar:=mid360`では`daifuku_perception`の`src/restamp_scan.py`が受信時刻でスタンプを
-打ち直します（**navigation / mapping が立てる段**）。中継が動いているか確認してください。
-
-```bash
-ros2 node list | grep restamp_scan
-ros2 topic hz /scan_mid360_prestamp
-ros2 topic hz /scan_raw
-```
-
-`/scan_mid360_prestamp`だけが流れて`/scan_raw`が止まっている場合は、中継ノードが
-起動していません。中継は他のノードと同じ`Node`（`lib/daifuku_perception/restamp_scan.py`）
-なので、実行ファイルが無ければ**launchごとエラーで止まります**。エラーを出さずに
-`/scan_raw`だけが欠けることはないので、まず`ros2 launch`のログを見てください。
-ログで分からなければ、実行ファイルの置き場を確認します。
-
-```bash
-ls $(ros2 pkg prefix daifuku_perception)/lib/daifuku_perception/
-```
-
-見つからなければ、`restamp_scan.py`を`install(PROGRAMS)`へ足す前の`install/`が
-残っています。`colcon build`を
-やり直してください（`docker/raspberrypi/`では`docker compose up`）。
-
-なお`lidar_driver:=false`（シミュレータやバッグ再生）では中継そのものを挟まず、
-`pointcloud_to_laserscan`が`/scan_raw`へ直接出します。この構成では
-`/scan_mid360_prestamp`は流れないので、上の切り分けは当てはまりません。
-
 ## EMCL2の推定姿勢がその場で回転する
 
 RESETのログが毎スキャン出て、推定姿勢が回り続ける場合です。非貫通率（alpha）が
@@ -289,7 +262,7 @@ RESETのログが毎スキャン出て、推定姿勢が回り続ける場合で
 - 2D LiDARドライバ（`lidar:=2d`では`urg_node`）が`/scan_raw`へ出しているか確認する
 - `lidar:=2d`または`lidar:=mid360`が構成と一致しているか確認する（既定は`mid360`）
 - 上流から順に確認する。2D LiDARは`/scan_raw` → `/scan`、Mid-360は`/livox/lidar` →
-  `/scan_mid360_prestamp` → `/scan_raw` → `/scan`
+  `/livox/lidar_elevation` → `/scan_raw` → `/scan`
 - フィルタを切り分けるため`scan_filter_enabled:=false`を試す
 
 ## Mid-360で`bind failed`になる

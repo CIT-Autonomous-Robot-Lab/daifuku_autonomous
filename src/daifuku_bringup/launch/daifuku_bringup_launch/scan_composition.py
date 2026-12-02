@@ -21,14 +21,14 @@ from .navigation_args import SCAN_PARAMETER_ARGUMENTS
 def navigation_scan_arguments() -> dict[str, str | LaunchConfiguration]:
     """走行用スキャンは公開引数をそのまま受け取る."""
     names = SCAN_PARAMETER_ARGUMENTS + (
-        'use_sim_time', 'overrides', 'extra_params_file', 'lidar', 'lidar_driver',
-        'elevation_filter', 'restamp_cloud', 'scan_filter_enabled',
+        'use_sim_time', 'overrides', 'extra_params_file', 'lidar',
+        'elevation_filter', 'scan_filter_enabled',
     )
     return {name: LaunchConfiguration(name) for name in names}
 
 
 def localization_scan_arguments() -> dict[str, str | LaunchConfiguration]:
-    """別の帯で投影し、走行用の中間トピックや時刻補正と混ざらないようにする."""
+    """別の帯で投影し、走行用の中間トピックと混ざらないようにする."""
     profile = LaunchConfiguration('localization_scan_params_file')
     return navigation_scan_arguments() | {
         'mid360_elevation_params_file': profile,
@@ -40,7 +40,5 @@ def localization_scan_arguments() -> dict[str, str | LaunchConfiguration]:
         'filtered_cloud_topic': '/livox/lidar_localization',
         'scan_raw_topic': '/scan_loc_raw',
         'scan_topic': '/scan_loc',
-        'scan_prestamp_topic': '/scan_loc_mid360',
-        'restamp_scan': 'false',
         'base_frame': 'localization_gravity',
     }

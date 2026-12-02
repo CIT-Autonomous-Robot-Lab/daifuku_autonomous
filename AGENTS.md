@@ -30,7 +30,7 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
   `raspimouse2` は untracked でも本リポジトリへ追加しません。
 - 機能パッケージの分担は次のとおりです。
   - `daifuku_robot`: 駆動・LiDAR ドライバ、EKF、IMU 前処理、teleop
-  - `daifuku_perception`: `scan_pipeline`、仰角フィルタ、スタンプ打ち直し
+  - `daifuku_perception`: `scan_pipeline`、仰角フィルタ
   - `daifuku_localization`: 自己位置推定器と leveling
   - `daifuku_navigation`: VI の計画・追従、velocity smoother、計画用 map server
   - `daifuku_mapping`: SLAM（他の機能を起動せず、bringup から include する部品）
@@ -116,9 +116,11 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
   rtmouse と自前ドライバは排他です。カーネルが GPIO/PWM の競合を検出できず、
   車輪が逆転し得るため、競合検出を回避して走らせません。
 - LiDAR ドライバと EKF は常駐する `robot_bringup`、`/scan` の生成は
-  navigation/mapping が持ちます。両 launch の `lidar` / `lidar_driver` を揃えます。
+  navigation/mapping が持ちます。両 launch の `lidar` を揃えます。
   navigation と mapping は TF と `/scan` が重複するため同時起動しません。
-  VTC は usim が `/odom` を出すので駆動・EKF を立てず、`lidar:=2d lidar_driver:=false` を渡します。
+  VTC は usim が `/odom` を出すので駆動・EKF を立てず、`lidar:=2d` を渡します。
+- Mid-360 のスタンプは Pi 5 の gPTP マスター（`livox-phc2sys` / `livox-ptp4l`）で Pi の時計に合わせます。
+  下流で受信時刻へ打ち直さないでください。取得時刻が約 0.1 秒遅れ、オドメトリとの照合がずれます。
 - `use_mid360_imu` は駆動と EKF を同じ launch で切り替えます。IMU 使用時は
   ドライバが `/wheel/odom`、EKF が `/odom` と TF を出します。
   `lidar:=2d` と `use_mid360_imu:=true` は併用しません。

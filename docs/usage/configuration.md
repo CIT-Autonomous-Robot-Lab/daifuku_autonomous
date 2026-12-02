@@ -93,12 +93,12 @@ ros2 launch daifuku_bringup mapping.launch.py overrides:=<場所>
 `overrides`の既定は`none`です。場所ごとの調整（LiDARの帯やSLAMの値）を使うときだけ
 `overrides:=<場所>`で`sites/<場所>/overrides.yaml`を重ねます。引数は`slam_params_file`、`rviz_config`、`use_sim_time`、`use_rviz`、`namespace`、
 `overrides`、`extra_params_file`、`config_watch`に加えて、`/scan`を生成する処理の引数
-（`lidar`、`lidar_driver`、`elevation_filter`、`scan_filter_enabled`、各設定ファイル）
+（`lidar`、`elevation_filter`、`scan_filter_enabled`、各設定ファイル）
 です。センサーのドライバは`robot.launch.py`が起動し、点群を`/scan`に変換する
 `daifuku_perception`の`scan_pipeline.launch.py`はmappingのlaunchが include します。
 そのため、`overrides:=<場所>`を渡せばLiDARの帯もその場所の設定になります。
-**`lidar:=`と`lidar_driver:=`は機体側と揃えてください。** どちらのlaunchも環境変数
-`LIDAR` / `LIDAR_DRIVER`から既定値を読み込むので、変更する値を`.env`に1行書けば揃います。
+**`lidar:=`は機体側と揃えてください。** どちらのlaunchも環境変数
+`LIDAR`から既定値を読み込むので、変更する値を`.env`に1行書けば揃います。
 
 `config_watch`の既定は`shutdown`で、**SLAM中に`src/daifuku_config/`の`mapping/`か`perception/`を直すと
 このlaunchごと終了します**。自動では再起動しないため、そこまで作った地図は消えます
@@ -132,11 +132,10 @@ navigationとmappingの公開launchは`/scan`を作る段の引数を持ちま�
 | `use_joint_state_publisher` | `True` | `joint_state_publisher`を起動するか |
 | `lidar` | `mid360`（環境変数`LIDAR`） | `mid360` / `2d`（`2d`ではraspicatのURG（`urg_node`）を起動する）。**`navigation` / `mapping` にも同じ引数があり、揃っていないとエラーも警告も出ないまま`/scan`が空になる**。既定を環境変数から取っているのはそのため |
 | `scan_filter_enabled` | `true` | **`navigation` / `mapping` 側の引数**。角度フィルタを使うか |
-| `restamp_cloud` | `false` | **`navigation` / `mapping` 側の引数**。仰角フィルタ内で点群の時刻を受信時刻に直し、TF投影より前にデバイス時計のずれを除く。`navigation.tsukuba2025.launch.py`は実機入力のときに有効にし、シミュレーションでは無効にする。`elevation_filter:=false`では効かない |
 | `elevation_filter` | `true` | **`navigation` / `mapping` 側の引数**（点群を`/scan`に変える段はそちらに居る）。点群を仰角で切るか（`lidar:=mid360`のときだけ効く）。既定の設定`src/daifuku_config/perception/mid360_elevation.yaml`は0〜90度＝搭載高の水平面から上で、断片の`min_height: 0.275`と同じ切り方のため既定では挙動が変わらない。狭めるのは`sites/<場所>/overrides.yaml`の側だが、**19Fと津田沼の設定では下限0度＝実質素通し**。狭めたときだけ**`pointcloud_to_laserscan`の`max_height`と組で決まる**（[LiDAR](../setup/lidar.md#仰角フィルタ勾配のある場所向け)） |
 | `use_mid360_imu` | `true`（環境変数`USE_MID360_IMU`） | Mid-360のIMU融合を使うか。`true`ではEKFが`/wheel/odom`と`/imu/mid360`を融合して`/odom`と`odom -> base_footprint`を出し、ドライバは車輪の生値を`/wheel/odom`へ出すだけになる。**この2つは同じlaunchが立てるので片方だけ切り替わる状態は作れない。** 切り替えは`.env`の`USE_MID360_IMU`で。**`lidar:=2d`とは併用できない**（URGにIMUが無いので起動時にエラーで止まる）（[LiDARとオドメトリ](../setup/lidar.md#imuと車輪オドメトリ)） |
 | `publish_lidar_tf` | `true` | センサーTFを配信するか。配信されるのは`lidar:=mid360`のときだけ（URDFは`lidar_link`しか出さず、`livox_frame`は誰も出さない） |
-| `lidar_driver` | `true`（環境変数`LIDAR_DRIVER`） | LiDARの実機ドライバ（`mid360`: livox_ros_driver2 / `2d`: `urg_node`）を起動するか。シミュレータでは`false`。`lidar`と同じく**両側に渡る**（`false`だと`/scan`を作る段が`restamp_scan`を挟まなくなる） |
+| `lidar_driver` | `true`（環境変数`LIDAR_DRIVER`） | LiDARの実機ドライバ（`mid360`: livox_ros_driver2 / `2d`: `urg_node`）を起動するか。シミュレータでは`false` |
 | `urg_interface` | `serial` | `lidar:=2d`のときのURGの接続方式（`serial` / `ethernet`）。`raspicat_bringup`の`config/urg_<方式>.param.yaml`を選ぶ |
 | `urg_params_file` | 空（上記から決める） | URGのパラメータファイルを直接指定する |
 | `wheel_odom_topic` | `/wheel/odom` | EKFへ渡す車輪オドメトリ |

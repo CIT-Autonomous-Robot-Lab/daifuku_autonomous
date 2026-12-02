@@ -38,7 +38,7 @@ bash tools/enter-shell.sh   # コンテナへ入る
 ros2 topic list
 ```
 
-LiDAR側のスタンプを疑うときは`/scan_raw`と`/scan_mid360_prestamp`
+LiDAR側のスタンプを疑うときは`/scan_raw`と`/livox/lidar`
 （[トラブルシューティング](troubleshooting.md#mid-360のスキャンが古すぎると拒否される)）、
 IMU融合を疑うときは`/livox/imu`と`/imu/mid360`も足します。どれも軽いトピックです。
 

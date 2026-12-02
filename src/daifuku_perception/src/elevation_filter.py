@@ -42,7 +42,7 @@ An optional exclusion box removes self returns in the input sensor frame,
 before the elevation rotation. Its six faces are included in the removal.
 
 Topics are the relative cloud_in / cloud_out, remapped by
-scan_pipeline.launch.py -- the same shape as restamp_scan.py.
+scan_pipeline.launch.py.
 """
 
 import array
@@ -65,7 +65,6 @@ class ElevationFilter(Node):
 
     def __init__(self):
         super().__init__('elevation_filter')
-        self._restamp_cloud = self.declare_parameter('restamp_cloud', False).value
         self._elevation_frame = self.declare_parameter('elevation_frame', '').value
         self._box_enabled = self.declare_parameter('exclusion_box_enabled', False).value
         self._box_min = tuple(
@@ -206,10 +205,6 @@ class ElevationFilter(Node):
         return self._dtype
 
     def _callback(self, message):
-        # Correct the Livox device clock before pointcloud_to_laserscan looks up TF.
-        # Simulation and bag playback keep their original acquisition timestamps.
-        if self._restamp_cloud:
-            message.header.stamp = self.get_clock().now().to_msg()
         if message.is_bigendian:
             # Reinterpreting the buffer would silently produce garbage
             # coordinates, so pass the cloud through untouched instead.

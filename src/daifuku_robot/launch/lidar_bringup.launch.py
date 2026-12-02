@@ -23,8 +23,8 @@
 #   lidar:=2d      urg_node -> /scan_raw
 #   lidar:=mid360  livox_ros_driver2 -> /livox/lidar, /livox/imu
 #
-# **lidar:= と lidar_driver:= はあちらと揃えること。** 食い違うと /scan が空に
-# なるだけでエラーも警告も出ない。既定は環境変数 (LIDAR / LIDAR_DRIVER) から取り、
+# **lidar:= はあちらと揃えること。** 食い違うと /scan が空に
+# なるだけでエラーも警告も出ない。既定は環境変数 LIDAR から取り、
 # Compose が .env の 1 行を raspicat と ros2 の両サービスへ配る。
 #
 # **IMU 経路 (prepare_mid360_imu.py -> ekf_node) はここには無い。**

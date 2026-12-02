@@ -27,7 +27,6 @@ import rclpy
 
 NODES = (
     ('daifuku_perception', 'elevation_filter.py', 'qa_elevation'),
-    ('daifuku_perception', 'restamp_scan.py', 'qa_restamp'),
     ('daifuku_localization', 'localization_gravity.py', 'qa_gravity'),
     ('daifuku_bringup', 'system_monitor.py', 'qa_monitor'),
     ('daifuku_robot', 'prepare_mid360_imu.py', 'qa_imu'),

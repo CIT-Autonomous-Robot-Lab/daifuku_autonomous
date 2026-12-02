@@ -296,7 +296,6 @@ def test_stack_launch_arguments() -> None:
     assert common == [
         'use_sim_time:=true',
         'lidar:=2d',
-        'lidar_driver:=false',
         'overrides:=none',
         'config_watch:=off',
         'use_rviz:=false',

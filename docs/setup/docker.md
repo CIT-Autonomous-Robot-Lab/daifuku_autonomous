@@ -135,7 +135,7 @@ docker compose up -d    # 環境変数は起動時に読まれるのでコンテ
 `LIDAR`（既定`mid360`。`2d`はraspicatのURG）は`raspicat`サービスの
 `lidar:=`と、自律移動・地図作成側で`/scan`を生成する処理に渡されます。
 ドライバを起動するのは`raspicat`だけですが、`navigation` / `mapping`側も
-同じ`LIDAR`と`LIDAR_DRIVER`を読むので、両側を揃えてください。
+同じ`LIDAR`を読むので、両側を揃えてください。
 
 ```bash
 sed -i 's|^#*LIDAR=.*|LIDAR=2d|' .env

@@ -18,7 +18,6 @@
 #   lidar:=2d      (機体の urg_node が出す) /scan_raw -> 角度フィルタ -> /scan
 #   lidar:=mid360  (機体の livox ドライバが出す) /livox/lidar -> elevation_filter.py
 #                  -> /livox/lidar_elevation -> pointcloud_to_laserscan
-#                  -> /scan_mid360_prestamp -> restamp_scan.py
 #                  -> /scan_raw -> 角度フィルタ -> /scan
 #                  (elevation_filter:=false なら /livox/lidar が直接 2 段目へ入る)
 #
@@ -43,7 +42,6 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 
 # 共通部品はこの launch ディレクトリの直下 (daifuku_perception_launch/) にある。
 _LAUNCH_DIR = os.path.dirname(os.path.realpath(__file__))
@@ -57,12 +55,9 @@ def generate_launch_description():
     config_root = params.config_root('daifuku_perception')
 
     lidar = LaunchConfiguration('lidar')
-    lidar_driver = LaunchConfiguration('lidar_driver')
-    restamp_enabled = LaunchConfiguration('restamp_scan')
     use_sim_time = LaunchConfiguration('use_sim_time')
     cloud_topic = LaunchConfiguration('cloud_topic')
     filtered_cloud_topic = LaunchConfiguration('filtered_cloud_topic')
-    scan_prestamp_topic = LaunchConfiguration('scan_prestamp_topic')
     node_namespace = LaunchConfiguration('node_namespace')
     scan_raw_topic = LaunchConfiguration('scan_raw_topic')
     scan_topic = LaunchConfiguration('scan_topic')
@@ -77,13 +72,6 @@ def generate_launch_description():
     use_elevation_filter = PythonExpression([
         "'", lidar, "' == 'mid360' and '", elevation_filter, "'.lower() == 'true'",
     ])
-    # restamp_scan.py は MID360 の**デバイス時計が PTP 同期されず毎分数秒ドリフト
-    # する**ことへの対処。lidar_driver:=false (シミュレータ・バッグ) には存在しない
-    # 問題で、とくに use_sim_time:=true では「受信時刻で押し直す」動作がシム時間と
-    # 噛み合わず積極的に有害になる。
-    use_restamp = PythonExpression([
-        "'", lidar, "' == 'mid360' and '", restamp_enabled, "'.lower() == 'true'",
-    ])
 
     # 仰角フィルタは pointcloud_to_laserscan の**手前**に入る。あちらが切るのは
     # 変換したあとの z だけなので、仰角は元の点が持っていた情報として先に使う。
@@ -94,14 +82,7 @@ def generate_launch_description():
         name=LaunchConfiguration('elevation_filter_name'),
         output='screen',
         namespace=node_namespace,
-        parameters=[
-            mid360_elevation_params_file,
-            {
-                'use_sim_time': use_sim_time,
-                'restamp_cloud': ParameterValue(
-                    LaunchConfiguration('restamp_cloud'), value_type=bool),
-            },
-        ],
+        parameters=[mid360_elevation_params_file, {'use_sim_time': use_sim_time}],
         remappings=[
             ('cloud_in', cloud_topic),
             ('cloud_out', filtered_cloud_topic),
@@ -125,25 +106,7 @@ def generate_launch_description():
                 "'", filtered_cloud_topic, "' if '", elevation_filter,
                 "'.lower() == 'true' else '", cloud_topic, "'",
             ])),
-            # restamp を挟まないときはここから直接 scan_raw_topic に出す。
-            ('scan', PythonExpression([
-                "'", scan_prestamp_topic, "' if '", restamp_enabled,
-                "'.lower() == 'true' else '", scan_raw_topic, "'",
-            ])),
-        ],
-    )
-
-    restamp_scan = Node(
-        condition=IfCondition(use_restamp),
-        package='daifuku_perception',
-        executable='restamp_scan.py',
-        name='restamp_scan',
-        output='screen',
-        namespace=node_namespace,
-        parameters=[{'use_sim_time': use_sim_time}],
-        remappings=[
-            ('scan_in', scan_prestamp_topic),
-            ('scan_out', scan_raw_topic),
+            ('scan', scan_raw_topic),
         ],
     )
 
@@ -182,13 +145,10 @@ def generate_launch_description():
         DeclareLaunchArgument('cloud_topic', default_value='/livox/lidar'),
         DeclareLaunchArgument('filtered_cloud_topic',
                               default_value='/livox/lidar_elevation'),
-        DeclareLaunchArgument('scan_prestamp_topic',
-                              default_value='/scan_mid360_prestamp'),
         DeclareLaunchArgument('node_namespace', default_value=''),
         DeclareLaunchArgument('elevation_filter_name', default_value='elevation_filter'),
         DeclareLaunchArgument('projection_name', default_value='pointcloud_to_laserscan'),
         DeclareLaunchArgument('scan_filter_name', default_value='scan_to_scan_filter_chain'),
-        DeclareLaunchArgument('restamp_scan', default_value=lidar_driver),
         # ここだけで完結する引数 (親は素通ししない)。
         DeclareLaunchArgument(
             'scan_raw_topic',
@@ -229,7 +189,6 @@ def generate_launch_description():
 
         elevation_filter_node,
         pointcloud_to_laserscan,
-        restamp_scan,
 
         scan_filter,
         scan_relay,
