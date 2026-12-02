@@ -70,7 +70,7 @@ Two deliberate differences from raspimouse:
     so the twist is measured across the counter's own updates, not per tick.
 
 An I2C stall cannot wedge the robot the way rtmouse does: the ioctl returns
-ETIMEDOUT to us, the counters are read in their own callback group, and
+ETIMEDOUT to us, the counters are read by their own worker, and
 repeated failures fall back to integrating cmd_vel until the bus answers
 again.  It is not free either -- see docs/setup/raspberry-pi-5.md.
 """
@@ -93,6 +93,7 @@ from std_srvs.srv import SetBool
 from tf2_ros import TransformBroadcaster
 
 from .backend import create_backend, Hardware, LEFT, RIGHT, Wiring
+from .odom_worker import OdomWorker
 
 # Index into the GPIO line bundle opened by the backend; the first two are the
 # direction lines, so LEFT/RIGHT double as their indices.
@@ -191,7 +192,6 @@ class RaspicatDriver(LifecycleNode):
         self.declare_parameter('allow_rtmouse', False)
 
         self._motor_group = MutuallyExclusiveCallbackGroup()
-        self._odom_group = MutuallyExclusiveCallbackGroup()
         # LEDs, buzzer and switches share a group of their own: they must not
         # sit behind a cmd_vel callback, and an odom tick must not sit behind
         # them.
@@ -208,7 +208,7 @@ class RaspicatDriver(LifecycleNode):
         self._switches_pub = None
         self._motor_power_pub = None
         self._tf_broadcaster = None
-        self._odom_timer = None
+        self._odom_worker = OdomWorker(self._publish_odometry)
         self._watchdog_timer = None
         self._switches_timer = None
         self._cmd_vel_sub = None
@@ -266,11 +266,6 @@ class RaspicatDriver(LifecycleNode):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
 
-        period = 1.0 / max(self._odom_hz, 1.0)
-        self._odom_timer = self.create_timer(
-            period, self._publish_odometry, callback_group=self._odom_group
-        )
-        self._odom_timer.cancel()
         self._watchdog_timer = self.create_timer(
             1.0, self._check_watchdog, callback_group=self._motor_group
         )
@@ -297,15 +292,15 @@ class RaspicatDriver(LifecycleNode):
         return TransitionCallbackReturn.SUCCESS
 
     def on_activate(self, state: LifecycleState) -> TransitionCallbackReturn:
-        """Start the timers.  The pose survives from before deactivate."""
+        """Start periodic work.  The pose survives from before deactivate."""
         super().on_activate(state)
         self._reset_runtime()
         self._arm_directions()
         self._active = True
-        self._odom_timer.reset()
         self._watchdog_timer.reset()
         self._switches_timer.reset()
         self._set_motor_power(self._initial_motor_power)
+        self._odom_worker.start(self._odom_period, self.executor)
         self.get_logger().info('activated')
         return TransitionCallbackReturn.SUCCESS
 
@@ -319,9 +314,10 @@ class RaspicatDriver(LifecycleNode):
         # know.  raspimouse silences its buzzer here for the same reason.
         self._silence_buzzer()
         self._clear_leds()
-        for timer in (self._odom_timer, self._watchdog_timer, self._switches_timer):
+        for timer in (self._watchdog_timer, self._switches_timer):
             if timer is not None:
                 timer.cancel()
+        self._odom_worker.stop()
         super().on_deactivate(state)
         return TransitionCallbackReturn.SUCCESS
 
@@ -348,14 +344,14 @@ class RaspicatDriver(LifecycleNode):
         self._set_motor_power(False)
         self._silence_buzzer()
         self._clear_leds()
+        self._odom_worker.stop()
         self._hardware.close()
         # Entities are recreated by on_configure, so drop them here rather than
         # leaving a second subscription/timer behind after a cleanup+configure.
-        for timer in (self._odom_timer, self._watchdog_timer, self._switches_timer):
+        for timer in (self._watchdog_timer, self._switches_timer):
             if timer is not None:
                 timer.cancel()
                 self.destroy_timer(timer)
-        self._odom_timer = None
         self._watchdog_timer = None
         self._switches_timer = None
         for subscription in (self._cmd_vel_sub, self._leds_sub, self._buzzer_sub):
@@ -398,11 +394,14 @@ class RaspicatDriver(LifecycleNode):
         # reports the commanded one, which nothing but a tape measure can see.
         self._pulses_per_revolution = get('pulses_per_revolution').value
         self._steps_per_revolution = get('steps_per_revolution').value
-        self._odom_hz = get('odom_hz').value
+        odom_hz = get('odom_hz').value
+        if not math.isfinite(odom_hz):
+            raise ValueError('odom_hz must be finite')
+        self._odom_period = 1.0 / max(odom_hz, 1.0)
         # Longest interval still worth integrating cmd_vel over.  Generous
         # against scheduling jitter, well under the ~1 s an I2C adapter takes
         # to give up on a stuck bus.
-        self._max_odom_dt = max(5.0 / max(self._odom_hz, 1.0), 0.2)
+        self._max_odom_dt = max(5.0 * self._odom_period, 0.2)
         self._initial_motor_power = get('initial_motor_power').value
         self._cmd_vel_timeout = get('cmd_vel_timeout').value
         self._publish_tf = get('publish_tf').value
@@ -741,7 +740,7 @@ class RaspicatDriver(LifecycleNode):
         message.switch2 = levels[2] == 0
         self._switches_pub.publish(message)
 
-    # -- odometry path (odom callback group) -------------------------------
+    # -- odometry path (dedicated worker) ---------------------------------
 
     def _publish_odometry(self):
         if not self._active or self._odom_pub is None:
@@ -943,9 +942,8 @@ def main():
     """Spin the node until it is shut down, then stop the wheels."""
     rclpy.init(args=sys.argv)
     node = RaspicatDriver()
-    # One thread for the motor group, one for the counters, one for the LEDs,
-    # buzzer and switches, and the rest for the lifecycle services -- an I2C
-    # stall must not delay cmd_vel.
+    # The motor, peripherals and lifecycle run independently; odometry uses
+    # its own worker so neither I2C nor its periodic dispatch delays cmd_vel.
     executor = MultiThreadedExecutor(num_threads=5)
     executor.add_node(node)
     try:
