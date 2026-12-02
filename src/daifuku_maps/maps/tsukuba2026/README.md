@@ -10,6 +10,9 @@ PGMはGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`�
 | 用途 | ファイル |
 | --- | --- |
 | 計画用 `/map` | `tsukuba2026_modified_030m.yaml` / `tsukuba2026_modified_030m.pgm` |
+| 車道側の計画用地図（0.30 m） | `tsukuba2026_navigation_roadway_side_only_030m.yaml` / `.pgm` |
+| 経路線に沿うコスト地図（0.30 m） | `tsukuba2026_path_costmap_030m.yaml` / `.png` |
+| 車道側の原図・経路線（0.05 m） | `tsukuba2026_navigation_roadway_side_only.pgm` / `tsukuba2026_path.pgm` |
 | 編集地図の0.20 m版（参照用） | `tsukuba2026_modified.yaml` / `tsukuba2026_modified.pgm` |
 | 2D自己位置推定用 `/map_loc` | `tsukuba2026.yaml` / `tsukuba2026.pgm` |
 | EMCL3D自己位置推定用 | `tsukuba2026.pcd` |
@@ -21,6 +24,16 @@ VIは`map_scale: 1`で0.30 mをそのまま使う。Piの隔離試験ではv1.1�
 順路は2版ある。v1.0は以前に提供された24点、v1.1は`20261122.zip`の`waypoints.yaml`の
 15点（うち停止点12点）で、どちらも提供されたまま配置する。
 以前のGLIM地図・市役所参照経路とは座標が異なるため共用しない。
+
+車道側の地図も同じ原点を使い、0.05 m 原図を 6×6 セルの最小画素値で 0.30 m に縮小した。
+`tsukuba2026_path.pgm` は白地に描かれた経路線で、占有地図やウェイポイントではない。
+コスト地図は、原図から抽出した中心線が通る 0.30 m セルだけをコスト 0 とする。
+他のセルでは最寄りの中心線セルまでの直線距離をセル単位で切り捨て、1セルにつき5を加算する。
+通行可能セルは最大 254、車道側地図で通行不可のセルは 255 とする。
+倍率 1.0 の VI では、追加コスト 1 は 1 秒相当であり、実際に待機する時間ではない。
+車道側の地図では v1.1 の `waypoint_9` が障害物セルに入り、`waypoint_6`、
+`waypoint_10`、`waypoint_11` は主経路と別の自由領域にあるため、どちらも通常起動にはまだ使わない。
+両地図の再生成はリポジトリのルートで `uv run tools/maps/tsukuba2026_path_costmap.py` を実行する。
 
 PCDは`C:\Users\nop\Downloads\tsukuba2026.pcd`から取得し、このディレクトリへ
 `tsukuba2026.pcd`として配置する。PCDはGitに含めない。

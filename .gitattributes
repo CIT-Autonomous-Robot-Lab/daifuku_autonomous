@@ -18,3 +18,5 @@ src/daifuku_config/site text eol=lf
 src/daifuku_maps/maps/tsukuba2026/tsukuba2026.pgm filter=lfs diff=lfs merge=lfs -text
 src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified.pgm filter=lfs diff=lfs merge=lfs -text
 src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified_030m.pgm filter=lfs diff=lfs merge=lfs -text
+src/daifuku_maps/maps/tsukuba2026/tsukuba2026_navigation_roadway_side_only*.pgm filter=lfs diff=lfs merge=lfs -text
+src/daifuku_maps/maps/tsukuba2026/tsukuba2026_path.pgm filter=lfs diff=lfs merge=lfs -text
