@@ -23,6 +23,8 @@ services:
       # colcon はパッケージ内の並列数を制限しないため、make / cargo も絞って OOM を防ぐ。
       MAKEFLAGS: -j${BUILD_JOBS:-4}
       CARGO_BUILD_JOBS: ${BUILD_JOBS:-4}
+      # Rust の差分ビルドでも、同じワークスペースの ROS メッセージライブラリをリンクする。
+      LIBRARY_PATH: /opt/ros_ws/install/lib
       # ゲートウェイの無い機体では true にしないと index 取得に失敗して up が止まる。
       # 新しいクレートを足すときはネット接続して false にする。
       CARGO_NET_OFFLINE: ${CARGO_NET_OFFLINE:-false}
