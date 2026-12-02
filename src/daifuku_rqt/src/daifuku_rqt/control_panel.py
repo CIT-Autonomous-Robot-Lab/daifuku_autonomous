@@ -70,7 +70,7 @@ HOLD_LIMIT = 5.0
 # (src/daifuku_config/navigation/vi_planner.yaml), so this matches what the driver already sees.
 TELEOP_HZ = 10.0
 
-# Human-issued velocity goes to the manual input of twist_mux, not to /cmd_vel
+# Human-issued velocity goes to the manual input of twist_mux, not /cmd_vel_smooth
 # (which is the autonomous stack's own output).  The autonomous side has the
 # HIGHER priority (100 vs 10), so this topic only gets through while the stack is
 # quiet -- that is why teleop is disabled while a goal is running.  robot_bringup

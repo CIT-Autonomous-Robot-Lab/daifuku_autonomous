@@ -50,8 +50,8 @@ rtmouseもMCP3204に直接アクセスするため、両方のドライバが同
 ## 遠隔操作しても機体が動かない
 
 `twist_mux`（`robot.launch.py`の`twist_mux:=true`が既定）を挟むと、ドライバが
-購読するのは`/cmd_vel`ではなく`/cmd_vel_mux`です。人が出す指令の宛先は
-`/cmd_vel_teleop`（優先度100）で、`/cmd_vel`は自律側の出力（優先度10）です。
+購読するのは`/cmd_vel_mux`です。人が出す指令の宛先は
+`/cmd_vel_teleop`（優先度100）で、`/cmd_vel_smooth`は自律側の出力（優先度10）です。
 
 ```bash
 ros2 node list | grep twist_mux
@@ -67,7 +67,7 @@ ros2 topic hz /cmd_vel_teleop        # 手動入力が届いているか
 `control.sh stop`で一度ゼロを送っても、自律走行が再開する場合があります。
 
 `control.sh`の`CMD_VEL_TOPIC`は`/cmd_vel_teleop`が既定なので、`twist_mux:=false`で
-起動しているときだけ`CMD_VEL_TOPIC=/cmd_vel`を渡してください。逆に`twist_mux`
+起動しているときだけ`CMD_VEL_TOPIC=/cmd_vel_smooth`を渡してください。逆に`twist_mux`
 ノードが立っていない（イメージを焼き直していない）場合は、`ros2 launch`が
 `package 'twist_mux' not found`で止まります。
 

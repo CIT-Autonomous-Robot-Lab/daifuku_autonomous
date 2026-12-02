@@ -5,7 +5,7 @@
 ```text
 Raspberry Pi Cat                         Docker / ネイティブPC
 ────────────────────                    ──────────────────────
-モータードライバ  ←─ /cmd_vel_mux ── twist_mux ←┬ /cmd_vel        ← 経路追従
+モータードライバ  ←─ /cmd_vel_mux ── twist_mux ←┬ /cmd_vel_smooth ← 経路追従
                                                 └ /cmd_vel_teleop ← 遠隔操作
 車輪オドメトリ    ─── /odom ─────────→ Nav2 / SLAM / 自己位置推定
 2D LiDAR ─ urg_node ─ /scan_raw ───────────────────┐
@@ -27,7 +27,7 @@ navigationを起動し直しても、LiDARの初期化を待つ必要はなく�
 `/odom`が原点へ戻ることもありません。
 
 `twist_mux`は優先度に従って中継する速度指令を1本選びます（`robot.launch.py`の
-`twist_mux:=true`が既定）。自律側は`/cmd_vel`（優先度10）、遠隔操作は
+`twist_mux:=true`が既定）。自律側は`/cmd_vel_smooth`（優先度10）、遠隔操作は
 `/cmd_vel_teleop`（100）です。選ばれた側が指令を出しているあいだだけ`/cmd_vel_mux`へ
 中継します。**遠隔操作が優先され、最後の手動指令から0.5秒で自律側に切り替わります。**
 手動終了後の自律走行の再開を防ぐにはゴールを取り消します。**優先度は非常停止ではありません**
@@ -113,7 +113,7 @@ teleopと自律走行を切り替えます（[ゲームパッドで操作する]
 rtmouseカーネルモジュールは使いません。
 
 ROS側のインターフェースは`driver:=raspimouse`（公式実装）と同じです。相対名`cmd_vel`を購読し
-（`twist_mux:=true`なら`/cmd_vel_mux`へremapされる）、
+（`twist_mux:=true`なら`/cmd_vel_mux`、`false`なら`/cmd_vel_smooth`へremapされる）、
 `/odom`と`odom -> base_footprint` TFを配信し、`motor_power`サービスを持つlifecycleノード
 なので、Nav2・EKF・EMCL2の設定は変わりません。LED（`/leds`）、ブザー（`/buzzer`）、
 スイッチ（`/switches`）も公式実装と同じ型で持ちます。持たないのは測距センサ

@@ -103,7 +103,7 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
 
 ## 実機で守ること
 
-- `twist_mux:=true` ではドライバ入力は `/cmd_vel_mux`、自律入力は `/cmd_vel`
+- `twist_mux:=true` ではドライバ入力は `/cmd_vel_mux`、自律入力は `/cmd_vel_smooth`
   （優先度 10）、手動入力は `/cmd_vel_teleop`（100）です。手動側が優先され、
   最後の手動指令から 0.5 秒で自律側へ譲ります。確実な停止はモータ電源で行います。
 - ゲームパッドの teleop は START 長押しで入るモードで、ボタンを離しても続きます。

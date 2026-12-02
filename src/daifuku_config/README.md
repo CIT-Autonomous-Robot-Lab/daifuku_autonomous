@@ -202,8 +202,8 @@ emcl3d の粒子の拡散は移動量に比例するので、既定のままで�
 
 ### `twist_mux.yaml` の配線と優先度
 
-速度指令は VI → `/cmd_vel_nav` → velocity smoother → `/cmd_vel` →
-twist_mux → `/cmd_vel_mux` → ドライバです。smoother 無効時は VI が `/cmd_vel` へ直接出します。
+速度指令は VI → `/cmd_vel_nav` → velocity smoother → `/cmd_vel_smooth` →
+twist_mux → `/cmd_vel_mux` → ドライバです。smoother 無効時は VI が `/cmd_vel_smooth` へ直接出します。
 手動は `/cmd_vel_teleop` で、優先度は自律 10、手動 100、両入力の有効期限は 0.5 秒です。
 両方が配信していれば手動が優先され、最後の手動指令から 0.5 秒で自律側へ譲ります。
 `control.sh stop` のゼロ指令も優先されますが、ゴールは取り消さないため自律走行は再開し得ます。
@@ -212,8 +212,8 @@ twist_mux → `/cmd_vel_mux` → ドライバです。smoother 無効時は VI �
 確実に止めるにはモータ電源を切ります。
 
 twist_mux や発行側が止まっても、自前ドライバは最後の指令を最大 60 秒保持します。
-teleop 終了時はゼロを送ってください。仲裁を外すときはドライバ入力と手動出力を
-両方 `/cmd_vel` に合わせます。配信元の無い `locks` は期限切れで閉じ続けるため追加しません。
+teleop 終了時はゼロを送ってください。仲裁を外すとドライバは `/cmd_vel_smooth` を直接購読するので、
+手動出力もそこに合わせます。配信元の無い `locks` は期限切れで閉じ続けるため追加しません。
 
 ## スキャン・IMU・自己位置推定
 

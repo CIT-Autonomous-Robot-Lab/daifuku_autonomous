@@ -263,7 +263,7 @@ Vulkanへの依存自体をなくす場合は`.env`からGPU Composeを外して
 ros2 lifecycle get /raspicat_driver              # active になっていること
 ros2 topic hz /odom
 ros2 service call /motor_power std_srvs/srv/SetBool '{data: true}'
-ros2 topic pub --times 20 /cmd_vel geometry_msgs/msg/Twist \
+ros2 topic pub --times 20 /cmd_vel_teleop geometry_msgs/msg/Twist \
   '{linear: {x: 0.05}, angular: {z: 0.0}}'
 ```
 
@@ -287,7 +287,7 @@ Raspberry Pi Cat の HAT を載せ、**車輪を浮かせた状態でモータ�
 パラメータに出してあるので、`src/daifuku_config/robot/robot/raspicat_driver.yaml` を直せばコードは
 触らずに済みます。
 
-`/cmd_vel` から PWM までは一致します。指令周波数は
+速度指令の受信から PWM までは一致します。指令周波数は
 `steps_per_revolution / (2π) × ω` で、`period` を読めばオシロなしで検算できます
 （`linear.x = 0.1` なら 15707963 ns。これは `steps_per_revolution` が 400 だった
 時点の実測値で、いまの 447 では 14056343 ns になります）。

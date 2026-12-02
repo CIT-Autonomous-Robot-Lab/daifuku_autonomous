@@ -10,9 +10,9 @@ Pi (ros2 コンテナ)                                PC (dev コンテナ / ネ
   vi_planner ────   navigate_to_pose ├─[DDS, 同じ ROS_DOMAIN_ID]─> rqt 操作パネル
   raspicat_driver ── /motor_power ───┘                                   │
                                                      /cmd_vel_teleop <───┘
-  自律側 /cmd_vel ──┐
-                    ├─> twist_mux ─> /cmd_vel_mux ─> raspicat_driver
-  /cmd_vel_teleop ──┘  (自律 10 / teleop 100。手動指令が優先)
+  自律側 /cmd_vel_smooth ──┐
+                           ├─> twist_mux ─> /cmd_vel_mux ─> raspicat_driver
+  /cmd_vel_teleop ─────────┘  (自律 10 / teleop 100。手動指令が優先)
 ```
 
 ## 準備
@@ -70,7 +70,7 @@ Windows + Podman の dev コンテナからは、X サーバ（VcXsrv）の起�
 ほうは `/proc/stat` が名前空間化されないため、コンテナの中から読んでもホストの値です。
 
 **ゴール**: `map` フレームを基準とする x / y / yaw を `navigate_to_pose` へ送ります。
-中断はアクションのキャンセルで、パネルが `/cmd_vel` に割り込むわけではありません。
+中断はアクションのキャンセルで、パネルが `/cmd_vel_smooth` に割り込むわけではありません。
 
 **ドライバ** — ノード名（`raspicat_driver` / `raspimouse`）を選び、configure / activate /
 deactivate と、モータ ON/OFF。状態は 2 秒ごとに `get_state` で取り直します。
@@ -81,13 +81,13 @@ deactivate と、モータ ON/OFF。状態は 2 秒ごとに `get_state` で取�
 操作できますが、チェックを入れたうえでパネルに入力フォーカスがあるときだけ効きます
 （スピンボックスに入っている間は矢印キーは値の増減に使われます）。
 
-出す先が `/cmd_vel` でないのは、機体の手前に `twist_mux` が入っているためです
+出す先が `/cmd_vel_smooth` でないのは、機体の手前に `twist_mux` が入っているためです
 （`robot.launch.py` の `twist_mux:=true` が既定）。優先度は**自律 10 /
 teleop 100** で、**手動側が勝ちます**。最後の手動指令から `timeout`
 （0.5 秒）が過ぎると、自律側へ譲ります。
 
 `twist_mux:=false` で立てた機体では `/cmd_vel_teleop` を誰も購読しません。パネルは正常に
-見えて**機体だけが動かない**ので、そのときは宛先を `/cmd_vel` に戻してください。宛先は
+見えて**機体だけが動かない**ので、そのときは宛先を `/cmd_vel_smooth` に変えてください。宛先は
 `src/daifuku_rqt/src/daifuku_rqt/control_panel.py` の `TELEOP_CMD_VEL_TOPIC` という
 **モジュール先頭の定数**です（ROSパラメータでも環境変数でもないので、直したらパネルを
 開き直します）。
@@ -127,4 +127,4 @@ teleop 100** で、**手動側が勝ちます**。最後の手動指令から `t
 | プロセス別だけ空 | PID 名前空間（上記）。`ros2` コンテナに `pid: host` を足す |
 | ゴールが「サーバがいません」 | `ros2 action list` に `navigate_to_pose` があるか。出すのは `vi_planner`（lifecycle ノードではない） |
 | モータが「サービスがいません」 | ドライバが configure 済みか。ノード名の選択が `driver:=` と合っているか |
-| teleop でロボットが動かない | ゴールが走っていないか（走行中は無効。パネル外から自律側が `/cmd_vel` を出しているときも優先度で負ける。`ros2 topic hz /cmd_vel`）。`ros2 topic hz /cmd_vel_teleop` で出ているなら、`twist_mux` が立っているか（`twist_mux:=false` なら誰も購読しない）と `/cmd_vel_mux` を確認 |
+| teleop でロボットが動かない | パネルでゴールが実行中なら teleop は無効。`ros2 topic hz /cmd_vel_teleop` で指令が出ているなら、`twist_mux` が立っているか（`twist_mux:=false` なら誰も購読しない）と `/cmd_vel_mux` を確認 |

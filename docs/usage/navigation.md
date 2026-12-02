@@ -281,8 +281,8 @@ beliefを張り直すためです（`adaptive`と`belief`は未シードでも�
 `navigate_to_pose`と`follow_waypoints`も同じノードが提供します。
 BTやNav2のコントローラは立てず、NavFn・DWBへの切り替え引数もありません。
 
-速度平滑化は`velocity_smoother`と`lifecycle_manager_navigation`が担います。
-`velocity_smoother:=false`なら両方を外し、VIが直接`cmd_vel`を出します。
+速度平滑化は`velocity_smoother`と`lifecycle_manager_navigation`が担い、平滑化した指令は`/cmd_vel_smooth`に出ます。
+`velocity_smoother:=false`なら両方を外し、VIが同じ`/cmd_vel_smooth`へ直接出します。
 地図サーバ、AMCL、ライフサイクル管理などの共有ユーティリティは引き続き使います。
 
 ```bash
