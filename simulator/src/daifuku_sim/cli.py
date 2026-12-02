@@ -23,14 +23,14 @@ class CommandOptions(argparse.Namespace):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    from .vtc.cli import configure_parser
     from .tsukuba2025.cli import configure_parser as configure_course
+    from .tsukuba2026 import configure_parser as configure_tsukuba2026
     from .worlds import register_worlds
 
     parser = argparse.ArgumentParser(description='Run daifuku simulation scenarios.')
     scenarios = parser.add_subparsers(dest='scenario')
-    configure_parser(scenarios.add_parser('vtc', help='VTC mapping and navigation'))
     configure_course(scenarios.add_parser('tsukuba2025', help='Complete 2025 course with Mid-360 point clouds'))
+    configure_tsukuba2026(scenarios.add_parser('tsukuba2026', help='Gazebo world from the 2026 planning map'))
     register_worlds(scenarios)
     return parser
 
