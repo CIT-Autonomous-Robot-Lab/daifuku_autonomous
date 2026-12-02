@@ -10,7 +10,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Hold a stop until acknowledged and scope the acknowledgement to one visit."""
+"""Hold each stop zone until acknowledged once per navigation run."""
 
 from typing import Final
 
@@ -26,7 +26,7 @@ class StopZoneState:
     def __init__(self) -> None:
         self.zone: ZoneId | None = None
         self.waiting: ZoneId | None = None
-        self._released: ZoneId | None = None
+        self._released: set[ZoneId] = set()
         self._seen_position = False
         self._fault_latched = False
         self._stationary_since: int | None = None
@@ -39,14 +39,12 @@ class StopZoneState:
     def observe(self, zone: ZoneId | None) -> None:
         """Record the current position. A stop stays latched even after overshoot."""
         self.zone = zone
-        if zone != self._released:
-            self._released = None
         if zone is None:
             self._fault_latched |= self._seen_position
             self._stationary_since = None
             return
         self._seen_position = True
-        if zone != BACKGROUND and zone != self._released and zone != self.waiting:
+        if zone != BACKGROUND and zone not in self._released and zone != self.waiting:
             self.waiting = zone
             self._stationary_since = None
             self._notified = False
@@ -55,7 +53,8 @@ class StopZoneState:
         """Accept an acknowledgement only for a hold with a valid position."""
         if self.zone is None or not self.holding:
             return False
-        self._released = self.zone if self.zone == self.waiting else None
+        if self.waiting is not None:
+            self._released.add(self.waiting)
         self.waiting = None
         self._fault_latched = False
         self._stationary_since = None

@@ -162,7 +162,7 @@ def test_installed_blank_mask_passes_velocity_without_pose(bus: GateBus) -> None
     assert bus.stops == []
 
 
-def test_resume_covers_only_the_current_component_and_only_for_this_visit(bus: GateBus) -> None:
+def test_resume_remembers_each_component_on_reentry(bus: GateBus) -> None:
     bus.expect_velocity((0.4, 0.3))
     bus.resume()  # A press outside a stop cannot pre-authorize the next region.
     bus.ticks(3)
@@ -179,8 +179,28 @@ def test_resume_covers_only_the_current_component_and_only_for_this_visit(bus: G
     bus.expect_velocity((0.4, 0.3))
     bus.position = 3.5
     bus.ticks(4)
-    bus.position = 2.5  # Same region as before, new visit.
+    for position in (2.5, 0.5):  # Both acknowledged components stay released.
+        bus.position = position
+        bus.output.clear()
+        bus.ticks(6)
+        assert set(bus.output) == {(0.4, 0.3)}
+    bus.position = 4.5  # Same shade as the first component, disconnected.
     bus.expect_velocity((0.0, 0.0))
+
+
+def test_resume_after_overshoot_releases_the_zone_that_caused_the_stop(bus: GateBus) -> None:
+    bus.expect_velocity((0.4, 0.3))
+    bus.position = 0.5
+    bus.expect_velocity((0.0, 0.0))
+    bus.position = 3.5  # The robot left the zone while braking.
+    bus.expect_velocity((0.0, 0.0))
+    bus.resume()
+    bus.expect_velocity((0.4, 0.3))
+
+    bus.position = 0.5
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.4, 0.3)}
 
 
 @pytest.mark.parametrize('input_name', ['odom_enabled', 'tf_enabled'])
