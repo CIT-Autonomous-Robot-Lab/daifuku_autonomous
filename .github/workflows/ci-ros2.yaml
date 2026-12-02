@@ -28,8 +28,8 @@ jobs:
           read -r -a packages_all <<< "$PKGS_ALL"
           read -r -a packages_py <<< "$PKGS_PY"
           read -r -a packages_cmake <<< "$PKGS_CMAKE"
-          ament_copyright "${packages_all[@]}"
-          ament_flake8 --config .flake8 "${packages_py[@]}"
+          ament_copyright "${packages_all[@]}" tests/e2e
+          ament_flake8 --config .flake8 "${packages_py[@]}" tests/e2e
           ament_lint_cmake "${packages_cmake[@]}"
           ament_xmllint "${packages_cmake[@]}"
 
