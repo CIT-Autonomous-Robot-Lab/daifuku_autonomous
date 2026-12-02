@@ -245,12 +245,14 @@ def test_cancel_clears_resume_even_if_pending_goal_is_rejected(
         runner_module.WaypointRunner, Harness, Callable[[Callable[[], bool], str], None],
     ],
 ) -> None:
-    _, harness, spin_until = system
+    runner, harness, spin_until = system
     stopped_at_first_stop(harness, spin_until)
     cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
     spin_until(lambda: cancel.get_subscription_count() > 0, 'runner accepts tour cancellation')
     response = Future()
     harness.goal_response = response
+    # runner はサーバ未検出なら再開を送らない。CI で一時的に未検出になったことがある。
+    spin_until(runner._client.server_is_ready, 'follow_waypoints server')
     harness.resume_pub.publish(Empty())
     spin_until(lambda: harness.goal_pending and harness.next == -1, 'goal response pending')
 
