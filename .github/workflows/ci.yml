@@ -52,9 +52,15 @@ jobs:
     uses: ./.github/workflows/ci-simulator.yaml
   publish-arm64:
     needs: [ros, docker, map-tools, simulator]
+    # PR 専用の changes がスキップされても、公開に必要なジョブの結果で判定する。
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish_arm64)
+      !cancelled() &&
+      needs.ros.result == 'success' &&
+      needs.docker.result == 'success' &&
+      needs.map-tools.result == 'success' &&
+      needs.simulator.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_arm64))
     permissions:
       contents: read
       packages: write
