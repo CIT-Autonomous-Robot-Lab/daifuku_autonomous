@@ -31,11 +31,13 @@ class ExternalPoseMaxAge(Substitution):
     """Resolve the freshness limit after composing the site parameters."""
 
     def perform(self, context: LaunchContext) -> str:
-        if LC('localization').perform(context) == 'vi':
+        localization = LC('localization').perform(context)
+        if localization == 'vi':
             return '0.0'
         configured = params.load(LC('params_file').perform(context))
         vi = configured.get('vi_planner', {}).get('ros__parameters', {})
-        return str(vi.get('external_pose_max_age_sec', 0.5))
+        default_max_age = 1.0 if localization == 'emcl3d' else 0.5
+        return str(vi.get('external_pose_max_age_sec', default_max_age))
 
 
 def generate_launch_description():

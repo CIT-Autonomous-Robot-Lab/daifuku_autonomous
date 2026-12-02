@@ -64,7 +64,7 @@ def _load(source):
 
 @pytest.mark.parametrize('backend,publish_tf,pose_topic,max_age', [
     ('vi', True, 'initialpose', 0.0), ('emcl2', False, 'vi_pose_from_tf', 0.5),
-    ('emcl3d', False, 'vi_pose_from_tf', 0.5), ('amcl', False, 'vi_pose_from_tf', 0.5),
+    ('emcl3d', False, 'vi_pose_from_tf', 1.0), ('amcl', False, 'vi_pose_from_tf', 0.5),
 ])
 def test_navigation_has_one_vi_with_selected_tf_owner(
     monkeypatch, tmp_path, backend, publish_tf, pose_topic, max_age,

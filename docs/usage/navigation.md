@@ -225,7 +225,7 @@ ros2 launch daifuku_bringup navigation.19f.launch.py
 EMCL3Dでは点群の時刻からの処理遅れも含みます。AMCLなどが未来の時刻を付けた場合は、
 読み取った時刻から数えます。経過時間が上限に達すると`vi_planner`は追従を止めます。
 
-上限の既定値は0.5秒です。場所ごとに変えるには、対象の`overrides.yaml`の
+上限の既定値はEMCL3Dでは1.0秒、その他の外部推定器では0.5秒です。場所ごとに変えるには、対象の`overrides.yaml`の
 `daifuku_navigation.vi_planner.ros__parameters`に`external_pose_max_age_sec`を秒単位で指定します。
 `0.0`を指定すると、姿勢が古くなってもこの条件では停止しません。
 内蔵推定器（`localization:=vi`）ではこの上限を使いません。

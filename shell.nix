@@ -54,6 +54,7 @@ let
     ln -s ${ros2Rust}/rclrs/package.xml "$out/share/rclrs/package.xml"
     touch "$out/share/ament_index/resource_index/packages/rclrs"
   '';
+  fastDdsProfile = "${toString ./.}/docker/raspberrypi/fastdds_udp_whitelist.xml";
 in
 pkgs.mkShell ({
   packages = [
@@ -175,6 +176,14 @@ pkgs.mkShell ({
 
     # RVizのOGRE描画はGLXを使うため、QtもXWaylandに揃える。
     export QT_QPA_PLATFORM=xcb
+
+    ${pkgs.lib.optionalString gui ''
+      # ロボットLANに接続した操作PCだけでFast DDSのUDPを絞る。
+      if [[ ! -v FASTRTPS_DEFAULT_PROFILES_FILE && ! -v FASTDDS_DEFAULT_PROFILES_FILE &&
+            -r "${fastDdsProfile}" && -n "$(ip -o -4 addr show up to 192.168.1.1/32)" ]]; then
+        export FASTRTPS_DEFAULT_PROFILES_FILE="${fastDdsProfile}"
+      fi
+    ''}
 
     # 認証ファイル名はログインごとに変わる。既存の有効な指定を優先する。
     if [[ -n "''${DISPLAY:-}" && ! -r "''${XAUTHORITY:-}" ]]; then
