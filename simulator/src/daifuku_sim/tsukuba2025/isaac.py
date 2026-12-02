@@ -96,7 +96,9 @@ def configuration(
         lidar_min_range=0.1,
         lidar_max_range=70,
         lidar_vertical_angles=tuple(math.radians(-7 + 59 * index / 27) for index in range(28)),
-        ros=Ros2Config(points_topic="/livox/lidar", publish_lidar_tf=False),
+        ros=Ros2Config(
+            cmd_vel_topic="/cmd_vel_smooth", points_topic="/livox/lidar", publish_lidar_tf=False,
+        ),
     )
     fields = asdict(config)
     fields.update(world=str(stage), robot_urdf=str(Path(robot["urdf"]).resolve()))

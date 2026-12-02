@@ -115,7 +115,7 @@ def generate_launch_description():
                      'scan_topic': LC('scan_topic'),
                  }], remappings=tf + [('cmd_vel', PythonExpression([
                      "'cmd_vel_nav' if '", smooth,
-                     "'.lower() in ('true', '1') else 'cmd_vel'",
+                     "'.lower() in ('true', '1') else 'cmd_vel_smooth'",
                  ]))], **common),
             # 停止点の区切りと再開は機体側で持つ。RViz の PC を外しても B で再開できるように。
             Node(package='daifuku_navigation', executable='waypoint_runner.py',
@@ -123,7 +123,7 @@ def generate_launch_description():
             Node(package='nav2_velocity_smoother', executable='velocity_smoother',
                  name='velocity_smoother', condition=IfCondition(smooth),
                  parameters=[configured], remappings=tf + [
-                     ('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel'),
+                     ('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel_smooth'),
                  ], **common),
             Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
                  name='lifecycle_manager_navigation', condition=IfCondition(smooth),

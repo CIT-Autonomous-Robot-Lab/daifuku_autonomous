@@ -36,7 +36,7 @@ daifuku_waypoint_manager パネルから始める。B は長押しを待たず�
 /waypoint/resume を出す。止まっているかどうかは知らないので、判断は機体側の
 waypoint_runner (daifuku_navigation) に任せる。
 
-出す先は **/cmd_vel_teleop** (twist_mux の優先度 100 側)。自律側の /cmd_vel は
+出す先は **/cmd_vel_teleop** (twist_mux の優先度 100 側)。自律側の /cmd_vel_smooth は
 優先度 10 なので、手動指令が優先される。走行中のゴールは取り消さないので、
 teleop を切ると自律走行がそのまま再開する
 (下の「teleop 中は『出しっぱなし』にしてある」)。
@@ -107,7 +107,7 @@ activate で戻さないので、lifecycle を回すと次にボタンを押す�
 ## teleop 中は「出しっぱなし」にしてある
 
 **自律側を黙らせているのは twist_mux の優先度である** (/cmd_vel_teleop の 100 が
-/cmd_vel の 10 より上)。teleop に入っても /follow_waypoints と /navigate_to_pose の
+/cmd_vel_smooth の 10 より上)。teleop に入っても /follow_waypoints と /navigate_to_pose の
 ゴールは**取り消さない**。取り消すと、teleop を切ったあとに自律走行が再開せず、
 入れ直すしかなくなるため。走行を止めたいときは操作パネルの「中断」か
 ウェイポイントパネルの Cancel を使い、確実に止めるならモータ電源を切る。

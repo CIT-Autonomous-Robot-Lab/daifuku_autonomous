@@ -13,7 +13,7 @@
                      ├─ /waypoint/resume ─→ waypoint_runner（停止点からの再開）
                      └← /motor_power_state ← ドライバ（電源の実状態。自前実装だけ）
                                                            ├→ twist_mux → /cmd_vel_mux → ドライバ
-自律側 ───────────────────── /cmd_vel（優先度 10）────────┘
+自律側 ────────────── /cmd_vel_smooth（優先度 10）────────┘
 ```
 
 ## 操作

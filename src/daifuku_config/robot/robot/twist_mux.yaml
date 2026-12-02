@@ -8,8 +8,8 @@
 twist_mux:
   ros__parameters:
     topics:
-      nav:                      # 自律走行。nav2 / VI スタックの最終段 (velocity_smoother) の出力
-        topic   : cmd_vel       # 購読するトピック。nav2 側の remap は変えていないのでここは /cmd_vel のまま
+      nav:                      # 自律走行
+        topic   : cmd_vel_smooth
         timeout : 0.5           # [s] これだけ間が空いたら「出していない」とみなす
         priority: 10            # [0-255] 手動側が出していないあいだだけ通る
       teleop:                   # 遠隔操作と手動の停止指令 (tools/control.sh)

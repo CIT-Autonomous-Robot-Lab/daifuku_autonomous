@@ -94,6 +94,7 @@ def simulator_command(config: SessionConfig) -> list[str]:
         'world': config['world'],
         'robot-urdf': robot['urdf'],
         'robot-name': 'raspicat',
+        'cmd-vel-topic': '/cmd_vel_smooth',
         'base-link': robot['base_link'],
         'left-joint': robot['left_joint'],
         'right-joint': robot['right_joint'],

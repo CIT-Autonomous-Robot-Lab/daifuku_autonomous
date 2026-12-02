@@ -41,7 +41,7 @@ class NavigationRecorder:
         self.camera_file: str | None = None
         probe.create_subscription(PoseWithCovarianceStamped, '/mcl_pose', self.on_pose, 20)
         probe.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
-        probe.create_subscription(Twist, '/cmd_vel', self.on_velocity, 20)
+        probe.create_subscription(Twist, '/cmd_vel_smooth', self.on_velocity, 20)
         probe.create_subscription(Image, '/camera/color/image_raw', self.on_camera, qos_profile_sensor_data)
         self.timer = probe.create_timer(0.1, self.frame)
 

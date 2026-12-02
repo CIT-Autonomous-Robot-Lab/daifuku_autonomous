@@ -37,7 +37,7 @@ Raspberry Pi Cat側で用意してください。
 
 | インターフェース | 型 / TF | 用途 |
 |---|---|---|
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | 速度指令の受信 |
+| `cmd_vel`（ドライバ内の相対名） | `geometry_msgs/msg/Twist` | 速度指令の受信。自作の機体を直接つなぐ場合は `/cmd_vel_smooth`、仲裁ありなら `/cmd_vel_mux` を購読する |
 | `/odom` | `nav_msgs/msg/Odometry` | 2D LiDAR構成の車輪オドメトリ |
 | `/wheel/odom` | `nav_msgs/msg/Odometry` | Mid-360 + IMU構成のEKF入力 |
 | `/scan_raw` | `sensor_msgs/msg/LaserScan` | 2D LiDARの未処理スキャン |

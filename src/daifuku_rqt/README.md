@@ -26,7 +26,7 @@ rqt                                          # Plugins > Raspicat > Raspicat Con
 | ゴール送信・中断 | `vi_planner` の `navigate_to_pose` アクション |
 | configure / activate / deactivate | `/<ドライバ名>/change_state`、状態表示は `/get_state` を 2 秒ごと |
 | モータ ON/OFF | `/motor_power`（`std_srvs/SetBool`） |
-| teleop | `/cmd_vel_teleop` を 10 Hz で publish（`twist_mux` の優先度100側。自律側の `/cmd_vel` は10。パネルではゴール実行中に無効化するので、手動へ戻すには「中断」を押す） |
+| teleop | `/cmd_vel_teleop` を 10 Hz で publish（`twist_mux` の優先度100側。自律側の `/cmd_vel_smooth` は10。パネルではゴール実行中に無効化するので、手動へ戻すには「中断」を押す） |
 
 `motor_power` が**ノード名の下ではなく `/motor_power`** にいるのは、ドライバが相対名で
 `create_service` しているためです（相対名は名前空間に対して解決され、ノード名は入りません）。
@@ -62,8 +62,8 @@ teleop を常用するなら `cmd_vel_timeout` を 1 秒程度へ下げること
 
 ## teleop とナビゲーションの排他
 
-出す先は `/cmd_vel` ではなく **`/cmd_vel_teleop`** です。`/cmd_vel` は自律側
-（nav2 のコントローラと `vi_planner`）の出力で、機体の手前には `twist_mux` が入って
+出す先は **`/cmd_vel_teleop`** です。`/cmd_vel_smooth` は自律側の出力で、
+機体の手前には `twist_mux` が入って
 います（`robot_bringup.launch.py` の `twist_mux:=true` が既定）。優先度は**自律 10 /
 teleop 100** なので、手動指令が優先されます。最後の手動指令から0.5秒で自律側へ譲ります。配線は
 [`src/daifuku_config/README.md`](../../src/daifuku_config/README.md#twist_muxyaml-の配線と優先度)。
@@ -73,7 +73,7 @@ teleop 100** なので、手動指令が優先されます。最後の手動指�
 
 `twist_mux:=false` で立てた機体では、`/cmd_vel_teleop` を誰も購読しません。
 パネルは何事もなく動いているように見えて**機体だけが動かない**ので、そのときは宛先を
-`/cmd_vel` に戻してください。宛先は `src/daifuku_rqt/src/daifuku_rqt/control_panel.py` の
+`/cmd_vel_smooth` に変えてください。宛先は `src/daifuku_rqt/src/daifuku_rqt/control_panel.py` の
 `TELEOP_CMD_VEL_TOPIC` という**モジュール先頭の定数**です（ROSパラメータでも環境変数でも
 ないので、直したらパネルを開き直します）。
 

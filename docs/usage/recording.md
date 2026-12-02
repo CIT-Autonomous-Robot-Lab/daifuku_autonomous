@@ -23,7 +23,7 @@ Piの空き（1.5GB程度）を数分で埋めます。SDへの書き込みは�
 | `/odom` `/wheel/odom` | EKFの出力と車輪だけの出力。差が開くならIMU融合を疑う |
 | `/map` | 地図。latchなので1回だけ乗る（22.5MB） |
 | `/mcl_pose` `/particle_cloud` | `emcl2`の推定姿勢とパーティクル。膨張リセットの様子 |
-| `/cmd_vel` `/cmd_vel_nav` `/cmd_vel_teleop` `/cmd_vel_mux` | **4本とも**。仲裁の取り合いは既知の破綻要因なので、どれが勝っていたかは並べないと分からない。`/cmd_vel_nav`は`velocity_smoother`を挟んだときだけ居る（`velocity_smoother:=false`では`vi_planner`が`/cmd_vel`へ直接出す） |
+| `/cmd_vel_smooth` `/cmd_vel_nav` `/cmd_vel_teleop` `/cmd_vel_mux` | **4本とも**。仲裁の取り合いは既知の破綻要因なので、どれが勝っていたかは並べないと分からない。`/cmd_vel_nav`は`velocity_smoother`を挟んだときだけ居る（`velocity_smoother:=false`では`vi_planner`が`/cmd_vel_smooth`へ直接出す） |
 | `/plan` `/value_function` `/local_window_value` | 価値反復が引いた経路と価値関数 |
 | `/waypoint/route` `/waypoint/status` `/waypoint/pose` | 順路（latch）、巡回の状態（latch）、waypointの追加 |
 | `*/_action/status` | ゴールがABORTEDになった経緯。**ここにしか出ない** |
@@ -53,7 +53,7 @@ ros2 bag record -o /tmp/bags/run1 --include-hidden-topics \
   /rosout /diagnostics \
   /scan /tf /tf_static /odom /wheel/odom /map \
   /mcl_pose /particle_cloud \
-  /cmd_vel /cmd_vel_nav /cmd_vel_teleop /cmd_vel_mux \
+  /cmd_vel_smooth /cmd_vel_nav /cmd_vel_teleop /cmd_vel_mux \
   /plan /value_function /local_window_value \
   /waypoint/route /waypoint/status /waypoint/pose \
   /compute_path_to_pose/_action/status \

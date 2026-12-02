@@ -3,7 +3,7 @@
 velocity_smoother:
   ros__parameters:
     use_sim_time: false
-    smoothing_frequency: 20.0         # 既定 20.0 [Hz]: 平滑化して cmd_vel を出す周期
+    smoothing_frequency: 20.0         # 既定 20.0 [Hz]: cmd_vel_smooth の出力周期
     scale_velocities: false           # 既定 false: 加速度制限に掛かったとき全軸を比例縮小する
     feedback: "OPEN_LOOP"             # 既定 OPEN_LOOP: 前回指令を基準にする。CLOSED_LOOP は odom を基準にする
     # 並びは [x, y, theta]。既定 ±0.5 / ±2.5 は nav2 の一般値。
@@ -15,4 +15,4 @@ velocity_smoother:
     odom_topic: "odom"                # 既定 odom: CLOSED_LOOP のとき現在速度を読むトピック
     odom_duration: 0.1                # 既定 0.1 [s]: 上記の平均を取る窓
     deadband_velocity: [0.0, 0.0, 0.0]  # 既定 [0,0,0]: これ未満の指令を 0 に落とす (静止時のうなり対策)
-    velocity_timeout: 1.0             # 既定 1.0 [s]: cmd_vel が途切れたら 0 を出すまでの時間
+    velocity_timeout: 1.0             # 既定 1.0 [s]: cmd_vel_nav が途切れたら 0 を出すまでの時間

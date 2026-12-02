@@ -88,7 +88,7 @@ TF を使います。`map -> odom` と `odom -> base_footprint` はそれぞれ�
 [joy_teleop] -- /waypoint/resume (B) -----------------------------------^
 [RViz / Nav2 Goal]  -- action: /navigate_to_pose --+
 [waypoint_runner]   -- action: /follow_waypoints --+--> [vi_planner]
-         -- /cmd_vel_nav --> [velocity_smoother] -- /cmd_vel ----------+
+         -- /cmd_vel_nav --> [velocity_smoother] -- /cmd_vel_smooth ---+
                                                                        v
 [joy_node] -- /joy --> [joy_teleop] -- /cmd_vel_teleop ------------> [twist_mux]
                                                                        |

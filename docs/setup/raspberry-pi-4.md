@@ -88,10 +88,9 @@ rtmouse は out-of-tree モジュールで、キャラクタデバイスのメ�
 - Nav2 を回転中に止めるとゼロ速度が届かず、`odom` が回り続けます。その幻の回転を
   emcl2 が打ち消そうとして `map->odom` まで振り回されます。**まずゴールを取り消して
   ください**（操作パネルの「中断」、ウェイポイントパネルの Cancel、送った端末の Ctrl-C）。
-  仲裁（`twist_mux:=true` が既定）は自律側の `/cmd_vel` のほうが優先度が高いので、
-  ゴールが生きているあいだ `control.sh stop`（`/cmd_vel_teleop` へゼロ）は
-  **エラーも出さずに無視されます**。自律側が 0.5 秒黙ってからならそちらで止まります。
-  `twist_mux:=false` で立てているなら宛先は `/cmd_vel` です。
+  仲裁（`twist_mux:=true` が既定）では `control.sh stop` が `/cmd_vel_teleop` へ
+  ゼロを送りますが、ゴールが残っていると自律走行が再開します。
+  `twist_mux:=false` で立てているなら宛先は `/cmd_vel_smooth` です。
 
 ## 4 GB の制約
 
@@ -192,7 +191,7 @@ ls /dev/rt*
 ros2 lifecycle get /raspimouse                 # active になっていること
 ros2 topic hz /odom
 ros2 service call /motor_power std_srvs/srv/SetBool '{data: true}'
-ros2 topic pub --times 20 /cmd_vel geometry_msgs/msg/Twist \
+ros2 topic pub --times 20 /cmd_vel_teleop geometry_msgs/msg/Twist \
   '{linear: {x: 0.05}, angular: {z: 0.0}}'
 ```
 
