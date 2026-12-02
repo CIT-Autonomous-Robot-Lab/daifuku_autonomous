@@ -300,17 +300,7 @@ ros2 launch daifuku_perception scan_pipeline.launch.py
 `/scan_raw`が来ないときはまず`/livox/lidar`が届いているか見てください。この環境は
 PC側なので、Mid-360を接続しておらず、バッグも再生していないときは空で正常です。
 
-`/livox/lidar`は来ているのに`/scan_raw`だけが無いなら、スタンプ打ち直しを疑います。
-中継は他のノードと同じ`Node`（`lib/daifuku_perception/restamp_scan.py`）です。実行ファイルが
-無ければlaunchごとエラーで止まるので、`build-autonomous`を一度も通していない場合や
-古い`install/`ボリュームが残っている場合でも、エラーを出さずに`/scan_raw`だけが欠けることは
-ありません。まず`ros2 launch`のログを見てください。
-
-```bash
-ls $(ros2 pkg prefix daifuku_perception)/lib/daifuku_perception/
-```
-
-詳細は[LiDARとオドメトリ](lidar.md#タイムスタンプの打ち直し)と
+詳細は[LiDARとオドメトリ](lidar.md#時刻同期)と
 [トラブルシューティング](../usage/troubleshooting.md#mid-360のスキャンが古すぎると拒否される)に
 あります。
 

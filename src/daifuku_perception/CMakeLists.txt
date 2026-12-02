@@ -11,7 +11,7 @@ install(DIRECTORY launch src
   DESTINATION share/${PROJECT_NAME}
   PATTERN "__pycache__" EXCLUDE
 )
-foreach(NODE_SCRIPT elevation_filter.py restamp_scan.py)
+foreach(NODE_SCRIPT elevation_filter.py)
   configure_file(scripts/node.in "${NODE_SCRIPT}" @ONLY)
   file(CHMOD "${CMAKE_CURRENT_BINARY_DIR}/${NODE_SCRIPT}"
     PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE

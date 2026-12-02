@@ -41,19 +41,18 @@
     |
     +--> [pointcloud_to_laserscan]                          [vi_planner]
              |                                                    ^ ^
-          /scan_mid360_prestamp                                   | |
+          /scan_raw                                               | |
              |                                                    | |
              v                                                    | |
-         [restamp_scan] -- /scan_raw --> [scan filter or relay]   | |
-                                               |                  | |
-                                               +-- /scan ---------+ |
+         [scan filter or relay]                                   | |
+                   |                                              | |
+                   +-- /scan -------------------------------------+ |
                                                                     |
     Planning map (YAML + image) -- (file) --> [map_server] -- /map -+
 ```
 
 `scan filter or relay` は `scan_to_scan_filter_chain`（角度フィルタ）または
-`unfiltered_scan_relay`（素通し）です。`restamp_scan` は実機ドライバを使う場合の
-経路で、無効時は 2D 投影から直接 `/scan_raw` に出ます。EMCL3D は 2D 投影を通らず、
+`unfiltered_scan_relay`（素通し）です。EMCL3D は 2D 投影を通らず、
 仰角フィルタ後の点群を PCD と照合します。フィルタを無効にすると `/livox/lidar` を読みます。
 大域自己位置推定で自由空間を絞る場合は、EMCL3D も計画用の `/map` を読みます。
 

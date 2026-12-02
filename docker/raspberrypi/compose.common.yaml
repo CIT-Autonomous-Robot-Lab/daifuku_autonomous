@@ -59,7 +59,6 @@ services:
       FASTRTPS_DEFAULT_PROFILES_FILE: /etc/fastdds/udp_whitelist.xml
       # raspicat 側と揃えないと navigation / mapping の /scan 生成が黙って空になる。
       LIDAR: ${LIDAR:-mid360}
-      LIDAR_DRIVER: ${LIDAR_DRIVER:-true}
     volumes:
       - ./fastdds_udp_whitelist.xml:/etc/fastdds/udp_whitelist.xml:ro
       # cgroup 規則で後挿しのマイナー番号も許可する。joy_node は raspicat 側。

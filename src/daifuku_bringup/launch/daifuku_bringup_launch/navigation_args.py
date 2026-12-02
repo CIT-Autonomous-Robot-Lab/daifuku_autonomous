@@ -78,9 +78,7 @@ def declare_navigation_arguments(site: str | None) -> list[DeclareLaunchArgument
         'leveling': 'false',
 
         'lidar': 'mid360' if separate_localization_scan else env_default('LIDAR', 'mid360'),
-        'lidar_driver': env_default('LIDAR_DRIVER', 'true'),
         'elevation_filter': 'true',
-        'restamp_cloud': 'false',
         'scan_filter_enabled': 'true' if separate_localization_scan else PythonExpression([
             "'", LaunchConfiguration('lidar'), "' == '2d'",
         ]),
@@ -98,14 +96,6 @@ def declare_navigation_arguments(site: str | None) -> list[DeclareLaunchArgument
         defaults['localization_scan_params_file'] = os.path.join(
             directory, 'localization_scan.yaml',
         )
-        defaults['lidar_driver'] = PythonExpression([
-            "'false' if '", LaunchConfiguration('use_sim_time'),
-            "'.lower() in ('true', '1') else '", env_default('LIDAR_DRIVER', 'true'), "'",
-        ])
-        defaults['restamp_cloud'] = PythonExpression([
-            "'", LaunchConfiguration('lidar_driver'), "'.lower() in ('true', '1') and '",
-            LaunchConfiguration('use_sim_time'), "'.lower() not in ('true', '1')",
-        ])
     return [
         DeclareLaunchArgument(name, default_value=default)
         for name, default in defaults.items()

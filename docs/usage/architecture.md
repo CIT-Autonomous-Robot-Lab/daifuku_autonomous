@@ -34,9 +34,8 @@ navigationを起動し直しても、LiDARの初期化を待つ必要はなく�
 （止めるのはモーター電源）。
 配線と設定は[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md#駆動と停止の理由)。
 
-Mid-360はPi 5をgPTPマスターとしてPiの時計に合わせます。`restamp_scan.py`が
-`/scan_mid360_prestamp`を受信時刻で打ち直して`/scan_raw`へ流し、以降は2D LiDARと同じ
-経路になります。詳細は[LiDARとオドメトリ](../setup/lidar.md#時刻同期)を
+Mid-360はPi 5をgPTPマスターとしてPiの時計に合わせ、スタンプはそのまま使います。
+点群は2Dへ投影して`/scan_raw`になり、以降は2D LiDARと同じ経路になります。詳細は[LiDARとオドメトリ](../setup/lidar.md#時刻同期)を
 参照してください。
 
 ## 自前パッケージの分担
@@ -94,9 +93,7 @@ Mid-360はPi 5をgPTPマスターとしてPiの時計に合わせます。`resta
 `joy_teleop.py`は`joy:=true`（既定）で`joy_node`と一緒に立ち、`/joy`のボタンの長押しで
 teleopと自律走行を切り替えます（[ゲームパッドで操作する](joystick.md)）。
 
-`daifuku_perception`の`elevation_filter.py`は点群を仰角で切り（`elevation_filter:=true`が既定）、
-`restamp_scan.py`はスキャンのスタンプを打ち直します（`lidar:=mid360`かつ
-実機ドライバを立てる`lidar_driver:=true`のときのみ。どちらも既定）。2本とも
+`daifuku_perception`の`elevation_filter.py`は点群を仰角で切ります（`elevation_filter:=true`が既定）。
 `scan_pipeline.launch.py`が立てるので、navigationでもmappingでも上がります。
 
 `daifuku_bringup`の`system_monitor.py`はnavigationの公開launchだけが立てます
@@ -141,10 +138,10 @@ TFと`/scan`が重なるので同時に立てません。**
 
 シミュレータの公開入口は`navigation.vtc.launch.py`で、外部の地図を明示して渡し、
 `overrides`は`none`です（[VTC ハーネス](../../simulator/README.md)）。駆動ドライバが
-要らないので機体の駆動とEKFは立てず、`lidar:=2d lidar_driver:=false`で`/scan`を作る段だけ使います。
+要らないので機体の駆動とEKFは立てず、`lidar:=2d`で`/scan`を作る段だけ使います。
 
-`lidar:=`と`lidar_driver:=`は機体とnavigation / mappingの両方にまたがるので、
-既定を環境変数（`LIDAR` / `LIDAR_DRIVER`）から取ってComposeに配らせています。
+`lidar:=`は機体とnavigation / mappingの両方にまたがるので、
+既定を環境変数`LIDAR`から取ってComposeに配らせています。
 
 引数の合成やチェックといった補助的な処理は、launchファイル本体から切り出しています。
 

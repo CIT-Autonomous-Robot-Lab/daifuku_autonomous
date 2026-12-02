@@ -95,7 +95,7 @@ mapping は `ros2 launch daifuku_bringup mapping.launch.py` で立て、`map_sav
 navigation は公開入口 `ros2 launch daifuku_bringup navigation.vtc.launch.py` を使う。
 生成した地図を外から明示して渡し、`overrides` は `none` で実機の場所別調整を混ぜない。
 推定は `localization:=emcl2`、計画と追従は standalone VI。
-両段とも `use_sim_time:=true lidar:=2d lidar_driver:=false overrides:=none config_watch:=off`。
+両段とも `use_sim_time:=true lidar:=2d overrides:=none config_watch:=off`。
 実機の設定値は変更しない。
 
 **PASS は NavigateToPose の SUCCEEDED と、独立した world 真値での

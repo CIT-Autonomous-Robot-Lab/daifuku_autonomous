@@ -118,7 +118,6 @@ def test_dual_scan_only_runs_for_2d_localization(
     assert scan['base_frame'] == 'localization_gravity'
     assert scan['scan_raw_topic'] == '/scan_loc_raw'
     assert scan['filtered_cloud_topic'] == '/livox/lidar_localization'
-    assert scan['restamp_scan'] == 'false'
 
 
 @pytest.mark.parametrize('explicit,expected', [('', 'vulkan'), ('cpu', 'cpu')])
@@ -198,14 +197,12 @@ def test_navigation_sentinel_watches_new_custom_fragments(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize('site', [None, *params.available_overrides()])
 @pytest.mark.parametrize('use_sim_time', ['true', 'false'])
-@pytest.mark.parametrize('driver_default', ['true', 'false'])
 @pytest.mark.parametrize('lidar_default', ['urg', '2d', 'mid360'])
-def test_scan_defaults_follow_clock_and_driver_selection(
-    monkeypatch, site, use_sim_time, driver_default, lidar_default,
+def test_scan_defaults_follow_site_and_lidar_selection(
+    monkeypatch, site, use_sim_time, lidar_default,
 ):
     # Given: a selected site, environment defaults and an explicit clock argument.
     monkeypatch.setenv('LIDAR', lidar_default)
-    monkeypatch.setenv('LIDAR_DRIVER', driver_default)
     context = LaunchContext()
     context.launch_configurations['use_sim_time'] = use_sim_time
     # When: declarations evaluate their dependencies in launch order.
@@ -213,18 +210,11 @@ def test_scan_defaults_follow_clock_and_driver_selection(
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
     selected = context.launch_configurations
-    # Then: split scans keep the leveled frame and disable default drivers in simulation.
+    # Then: split scans force Mid-360 and the filter, and keep the leveled frame off.
     separate_scan = site == 'tsukuba2025'
-    driver_enabled = driver_default == 'true' and not (
-        separate_scan and use_sim_time == 'true'
-    )
     assert selected['lidar'] == ('mid360' if separate_scan else lidar_default)
     assert (selected['scan_filter_enabled'].lower() == 'true') == (
         separate_scan or lidar_default == '2d'
     )
-    assert (selected['lidar_driver'].lower() == 'true') == driver_enabled
     assert selected['leveling'].lower() == 'false'
     assert (selected['use_system_monitor'] == 'true') == (not separate_scan)
-    assert (selected['restamp_cloud'].lower() == 'true') == (
-        separate_scan and driver_enabled and use_sim_time == 'false'
-    )

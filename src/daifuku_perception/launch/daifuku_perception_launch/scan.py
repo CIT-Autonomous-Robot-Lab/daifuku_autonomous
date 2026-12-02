@@ -45,19 +45,12 @@ def _arg_specs():
         ('lidar', env_default('LIDAR', 'mid360'),
          'LiDAR backend: mid360 (既定。本機の構成) または 2d (raspicat の URG)。'
          '**機体側の lidar:= と揃えること。** 既定は環境変数 LIDAR。'),
-        ('lidar_driver', env_default('LIDAR_DRIVER', 'true'),
-         '機体側で実機ドライバが動いているか。false にすると mid360 では '
-         'restamp_scan を挟まず (シミュレータのクロックには打ち直す理由が無い)、'
-         '2d では /scan_raw を外部が出す前提になる。既定は環境変数 LIDAR_DRIVER。'),
 
         # 既定 true でも既定の設定は 0 度 = 搭載高の水平面から上、で、これは
         # 断片が持つ min_height: 0.275 と同じ切り方。切る角度を実際に狭めるのは
         # overrides/ の側。
         ('elevation_filter', 'true',
          '点群の仰角・ボックス除去を有効にするか (lidar:=mid360 のときだけ効く)。'),
-        ('restamp_cloud', 'false',
-         '仰角フィルタで点群の時刻を受信時刻へ直すか。TF 投影より前に効く。'
-         'つくばの実機構成で有効。シミュレータ・バッグでは false。'),
         ('mid360_elevation_params_file', os.path.join(sensors, 'mid360_elevation.yaml'),
          '仰角フィルタの設定 (点群を pointcloud_to_laserscan へ渡す前に切る)。'),
         ('mid360_scan_params_file', os.path.join(sensors, 'mid360_scan.yaml'),

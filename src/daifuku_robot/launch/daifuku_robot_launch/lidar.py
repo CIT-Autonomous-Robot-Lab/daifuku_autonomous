@@ -27,8 +27,8 @@ lidar_bringup.launch.py だけが使う引数 (scan_raw_topic / lidar_frame な�
 点群を /scan に変える段は 2026-08-25 に daifuku_perception へ出た
 (launch/scan_pipeline.launch.py。経緯は向こうの daifuku_perception_launch/scan.py)。
 そちらだけが場所ごとに変わる値を持っていたので、機体は場所を知らなくてよくなった。
-裏返しに **lidar:= と lidar_driver:= は 2 つの launch にまたがる**ので、既定を
-環境変数 (LIDAR / LIDAR_DRIVER) から取って Compose に配らせている。
+裏返しに **lidar:= は 2 つの launch にまたがる**ので、既定を
+環境変数 LIDAR から取って Compose に配らせている。
 """
 
 import os

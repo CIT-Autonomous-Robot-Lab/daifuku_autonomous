@@ -36,7 +36,7 @@ three things have to happen before the EKF sees it.
     read as m/s^2 by everything downstream.
 
 Topics are the relative imu_in / imu_out, remapped by
-odom_fusion.launch.py -- the same shape as restamp_scan.py.  imu_in is
+odom_fusion.launch.py -- the same shape as elevation_filter.py.  imu_in is
 **not** the raw /livox/imu: imu_throttle thins its 200 Hz down
 first, because rclpy's per-message cost is what makes this node
 expensive, not the arithmetic below.  bias_samples assumes that thinned

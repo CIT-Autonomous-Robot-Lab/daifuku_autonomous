@@ -21,12 +21,12 @@ navigation / mappingが include します。
 
 **この経路は2つのlaunchに分かれています。** センサーのドライバ（`urg_node` /
 `livox_ros_driver2`）は`robot.launch.py`（`docker compose up`で常駐）、
-点群を`/scan`に変える段（仰角フィルタ・`pointcloud_to_laserscan`・`restamp_scan`・
+点群を`/scan`に変える段（仰角フィルタ・`pointcloud_to_laserscan`・
 角度フィルタ）は`daifuku_perception`の`scan_pipeline.launch.py`で、navigationとmappingの
 公開launchが include します。場所ごとに変わる値（帯と仰角）を使うのは`/scan`を生成する
 処理だけなので、機体側の常駐launchには場所を指定する必要がありません。
-**両方のlaunchで`lidar:=`と`lidar_driver:=`を揃えてください。** 既定値は環境変数
-`LIDAR` / `LIDAR_DRIVER`から読み込むので、変更する値を`.env`に1行書けば揃います。
+**両方のlaunchで`lidar:=`を揃えてください。** 既定値は環境変数
+`LIDAR`から読み込むので、変更する値を`.env`に1行書けば揃います。
 値が食い違うとエラーも警告も出ないまま`/scan`が空になります。
 
 Mid-360では、仰角フィルタ内で後方の直方体に入る点群を除去します。
@@ -56,7 +56,6 @@ mapping）の受け持ちです。
 2D LiDAR      : urg_node → /scan_raw | → 角度フィルタ → /scan
 Mid-360       : /livox/lidar | → elevation_filter.py（仰角フィルタ）
                 → /livox/lidar_elevation → pointcloud_to_laserscan
-                → /scan_mid360_prestamp → restamp_scan.py
                 → /scan_raw → relay → /scan
 IMU（Mid-360）: /livox/imu → imu_throttle（BEST_EFFORT、最大50Hz）
                 → /livox/imu_throttled → prepare_mid360_imu.py
@@ -177,7 +176,7 @@ Mid-360の点群のスタンプは、同期の有無で意味が変わります�
 Pi 5ではPiをgPTPマスターにして、Mid-360をPiのシステム時計に合わせます。
 `tools/image/provision.sh`が`linuxptp`と次の2つのsystemdサービスを入れます（実体は
 `tools/image/ptp/`）。Mid-360はマスターを見つけると自動で同期するので、センサー側の
-設定はありません。
+設定はありません。下流はこのスタンプを打ち直さずに使います。
 
 - `livox-phc2sys`: eth0のハードウェア時計（PHC）をシステム時計へ追従させます。
 - `livox-ptp4l`: eth0でgPTPマスターとして時刻を配ります。
@@ -199,25 +198,6 @@ ros2 topic echo --once /livox/lidar --field header.stamp; date +%s.%N
 
 Pi 4のeth0（bcmgenet）はハードウェアタイムスタンプを持たないので、`provision.sh`は
 入れません。`ptp4l -S`（ソフトウェアタイムスタンプ）での同期は未確認です。
-
-### タイムスタンプの打ち直し
-
-`lidar:=mid360 lidar_driver:=true`のときだけ、`daifuku_perception`の
-`src/restamp_scan.py`が`/scan_mid360_prestamp`を購読し、受信時刻でスタンプを
-打ち直して`/scan_raw`へ再配信します。Mid-360の時計がPiからずれる対策として
-入れたものです。上の時刻同期が動いていれば打ち直す必要はなく、取得時刻を約0.1秒
-遅い受信時刻へ置き換えるだけです。EMCL3Dは打ち直しを通らない点群
-（`/livox/lidar_elevation`）を読むので、同期の有無がそのまま効きます。
-シミュレータやバッグ再生（`lidar_driver:=false`）では中継を挟まず、
-`pointcloud_to_laserscan`が`/scan_raw`へ直接出します。
-
-中継は`prepare_mid360_imu.py`・`joy_teleop.py`と同じく通常の
-`Node`として起動します（`lib/daifuku_perception/restamp_scan.py`。トピックは相対名の
-`scan_in` / `scan_out`で、launch側が remap します）。実行ファイルが無ければlaunchごと
-エラーで止まるので、古い`install/`が残っていても黙って`/scan_raw`だけが欠けることは
-ありません。切り分けは
-[トラブルシューティング](../usage/troubleshooting.md#mid-360のスキャンが古すぎると拒否される)を
-参照してください。
 
 ### センサーTF
 
@@ -347,14 +327,13 @@ ros2 topic hz /scan
 ros2 topic hz /livox/lidar
 ros2 topic hz /livox/imu
 ros2 topic hz /imu/mid360
-ros2 topic hz /scan_mid360_prestamp
 ros2 topic hz /wheel/odom
 ros2 topic hz /odom
 ros2 run tf2_ros tf2_echo odom base_footprint
 ```
 
 2D LiDARでは`/scan_raw`がセンサー入力です。Mid-360ではセンサー入力が
-`/scan_mid360_prestamp`、スタンプを打ち直した結果が`/scan_raw`になります。いずれの
+`/livox/lidar`、それを2Dへ投影した結果が`/scan_raw`になります。いずれの
 構成でも、SLAM/Nav2への入力は`/scan`です。
 
 Mid-360の起動時に`bind failed`となる場合は、設定したホストIPが対象NICへ
