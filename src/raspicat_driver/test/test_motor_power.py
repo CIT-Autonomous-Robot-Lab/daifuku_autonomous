@@ -12,17 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""モータ電源を切れなかったときの SetBool 応答を、GPIO を触らずに確認する."""
+"""駆動ドライバの停止動作を、GPIO や I2C を触らずに確認する."""
 
+from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from importlib.util import find_spec
 import math
 import sys
-from types import ModuleType
+from threading import Event, Thread
+from types import ModuleType, SimpleNamespace
 
 from geometry_msgs.msg import Twist
 import pytest
 import rclpy
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.lifecycle import TransitionCallbackReturn
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool
 
@@ -104,5 +108,60 @@ def test_nonfinite_velocity_stops_both_wheel_clocks(
         assert [clock.frequency for clock in clocks] == [0.0, 0.0]
         assert node._commanded == (0.0, 0.0)
     finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+class BlockingCounter:
+
+    def __init__(self) -> None:
+        self.reading = Event()
+        self.release = Event()
+        self.closed = Event()
+
+    def read(self) -> int:
+        self.reading.set()
+        if not self.release.wait(5.0):
+            raise TimeoutError('test did not release the I2C read')
+        return 0
+
+    def close(self) -> None:
+        self.closed.set()
+
+
+def test_teardown_waits_for_inflight_read_before_closing_counter(
+    driver_module: ModuleType, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Run the lifecycle and executor, substituting only the hardware boundary.
+    counter = BlockingCounter()
+    hardware = driver_module.Hardware(counters=[counter, counter])
+    backend = SimpleNamespace(
+        name='test', soc='test', preflight=lambda *_: None, open_hardware=lambda *_: hardware,
+    )
+    monkeypatch.setattr(driver_module, 'create_backend', lambda _: backend)
+    rclpy.init()
+    node = driver_module.RaspicatDriver()
+    executor = MultiThreadedExecutor(num_threads=5)
+    executor.add_node(node)
+    spin = Thread(target=executor.spin)
+    try:
+        assert node.trigger_configure() == TransitionCallbackReturn.SUCCESS
+        assert node.trigger_activate() == TransitionCallbackReturn.SUCCESS
+        spin.start()
+        assert counter.reading.wait(3.0), 'odometry never entered the I2C read'
+        with ThreadPoolExecutor(max_workers=1) as stop:
+            stopped = stop.submit(node.teardown)
+            try:
+                assert not counter.closed.wait(0.5), 'I2C closed during a read'
+            finally:
+                counter.release.set()
+            stopped.result(timeout=3.0)
+            assert counter.closed.is_set()
+    finally:
+        counter.release.set()
+        executor.shutdown()
+        if spin.ident is not None:
+            spin.join()
+        node.teardown()
         node.destroy_node()
         rclpy.shutdown()
