@@ -215,7 +215,8 @@ class OverlayTest(unittest.TestCase):
             'safety_radius', 'safety_radius_penalty',
         }
         for path in sorted((root / 'sites').glob('*/overrides.yaml')):
-            with self.subTest(site=path.parent.name):
+            site = path.parent.name
+            with self.subTest(site=site):
                 base = load(root / 'navigation' / 'vi_planner.yaml')
                 extra = load(path).get('daifuku_navigation', {})
                 overlay(base, extra)
@@ -223,13 +224,14 @@ class OverlayTest(unittest.TestCase):
                 self.assertFalse(removed.intersection(params))
                 self.assertEqual(params['scan_penalty_radius'], 0.4)
                 self.assertEqual(params['scan_penalty'], 10000)
-                self.assertEqual(params['map_penalty_radius'], 0.4)
+                map_radius = 0.0 if site == 'tsukuba2026' else 0.4
+                self.assertEqual(params['map_penalty_radius'], map_radius)
                 self.assertEqual(params['map_penalty'], 10000)
                 self.assertEqual(params['boundary_recovery_radius_m'], 2.0)
                 self.assertEqual(params['boundary_recovery_blind_rear_deg'], 80.0)
-                if path.parent.name in {'tsudanuma', 'tsukuba2026'}:
+                if site in {'tsudanuma', 'tsukuba2026'}:
                     self.assertEqual(params['waypoint_prefetch_threads'], 1)
-                if path.parent.name == 'tsukuba2026':
+                if site == 'tsukuba2026':
                     reference = load(root / 'navigation' / 'vi_planner.yaml')
                     overlay(
                         reference,
@@ -239,7 +241,9 @@ class OverlayTest(unittest.TestCase):
                     )
                     expected = reference['vi_planner']['ros__parameters']
                     self.assertEqual(params['map_scale'], 1)
-                    expected.update(map_scale=1, waypoint_prefetch=False)
+                    expected.update(
+                        map_scale=1, map_penalty_radius=map_radius, waypoint_prefetch=False,
+                    )
                     self.assertEqual(params, expected)
 
 

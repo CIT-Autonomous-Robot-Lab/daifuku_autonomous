@@ -72,3 +72,8 @@ def test_installed_site_composes_its_maps_and_one_watcher(
     assert context.launch_configurations['map_pcd'] == str(pcd)
     emcl3d = params.load(context.launch_configurations['emcl3d_params_file'])
     assert emcl3d['emcl3d']['ros__parameters']['cloud_topic'] == '/livox/lidar_elevation'
+    if site == 'tsudanuma_exp':
+        costmap = Path(context.launch_configurations['costmap_yaml'])
+        assert (costmap.parent / params.load(costmap)['image']).is_file()
+        navigation = params.load(context.launch_configurations['params_file'])
+        assert navigation['vi_planner']['ros__parameters']['costmap_multiplier'] == 1.0
