@@ -32,9 +32,9 @@ navigation / mappingが include します。
 Mid-360では、仰角フィルタ内で後方の直方体に入る点群を除去します。
 LiDAR原点で前が+x、左が+y、上が+zとして、境界を含む次の範囲を消します。
 
-- x: -0.60〜-0.10 m（後方10 cmから、さらに奥へ50 cm）
-- y: -0.20〜+0.20 m（左右各20 cm、幅40 cm）
-- z: +0.10〜+0.50 m（取り付け高さから上へ10〜50 cm、高さ40 cm）
+- x: -0.45〜0.00 m（LiDAR位置から後方45 cm）
+- y: -0.18〜+0.18 m（左右各18 cm、幅36 cm）
+- z: -0.275〜+0.55 m（取り付け高さから下27.5 cm〜上55 cm、高さ82.5 cm）
 
 設定は`src/daifuku_config/perception/mid360_elevation.yaml`の
 `exclusion_box_enabled`と`exclusion_box_min_*`・`exclusion_box_max_*`です。
