@@ -19,7 +19,6 @@ import runpy
 import time
 
 from ament_index_python.packages import get_package_share_directory
-from daifuku_navigation_launch.stop_zones import BACKGROUND, StopMask, StopMaskError
 from geometry_msgs.msg import TransformStamped, Twist, Vector3
 from nav_msgs.msg import Odometry
 import pytest
@@ -27,6 +26,8 @@ import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from std_msgs.msg import Empty
 from tf2_ros import TransformBroadcaster
+
+from daifuku_navigation_launch.stop_zones import BACKGROUND, StopMask, StopMaskError
 
 
 @pytest.fixture

@@ -176,6 +176,7 @@ from joy_buttons import (  # noqa: E402
     TUNE_STOP_ZONE,
     TUNE_TELEOP_OFF,
     TUNE_TELEOP_ON,
+    Tune,
     TunePlayer,
 )
 from joy_motor import MotorPower  # noqa: E402
@@ -270,7 +271,6 @@ class JoyTeleop(Node):
         # 前の周期に再開ボタンが押されていたか。押し始めの 1 回だけ出すために持つ。
         self._resume_held = False
         self._tune = TunePlayer()
-        self._stop_zone_tune_pending = False
         # ドライバが状態を出さない構成 (driver:=raspimouse) 用の写しは MotorPower
         # が持つ。自分が投げた要求だけを数えるので、外から変えられるとずれる。
         self._motor = MotorPower(value('motor_power_start_state'))
@@ -592,12 +592,13 @@ class JoyTeleop(Node):
 
     # ── 音 ──────────────────────────────────────────────────────────────
 
-    def _play(self, tune):
+    def _play(self, tune: Tune) -> None:
         """モードが変わったことを音で伝える。鳴らなくても走行には影響しない."""
         if self._tune_timer is None:
             return
         self._tune.start(tune, time.monotonic())
-        self._tune_timer.reset()
+        if self._tune_timer.is_canceled():
+            self._tune_timer.reset()
 
     def _refuse(self, message, warning=False):
         """押されたが効かなかったことを、ログと音の両方で伝える.
@@ -613,11 +614,7 @@ class JoyTeleop(Node):
         self._play(TUNE_REFUSED)
 
     def _on_stop_zone(self, _msg: Empty) -> None:
-        """A stop notice must not interrupt a motor/teleop notification."""
-        if self._tune.playing:
-            self._stop_zone_tune_pending = True
-        else:
-            self._play(TUNE_STOP_ZONE)
+        self._play(TUNE_STOP_ZONE)
 
     def _tune_tick(self):
         """音の変わり目だけを /buzzer へ出す."""
@@ -627,11 +624,7 @@ class JoyTeleop(Node):
             message.data = frequency
             self._buzzer_pub.publish(message)
         if not self._tune.playing:
-            if self._stop_zone_tune_pending:
-                self._stop_zone_tune_pending = False
-                self._play(TUNE_STOP_ZONE)
-            else:
-                self._tune_timer.cancel()
+            self._tune_timer.cancel()
 
     def stop(self):
         """終了時に最後の指令と最後の音をゼロにしておく.

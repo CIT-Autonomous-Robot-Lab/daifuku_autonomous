@@ -25,6 +25,9 @@ joy_teleop.py で唯一「実機に載せる前に確かめられる」部分だ
 どちらかが先に発火してモードが裏返る。同時押しは何も起こさない。
 """
 
+from typing import Final
+
+
 # HoldLatch.update() の戻り値。
 TOGGLE = 'toggle'
 MOTOR = 'motor'
@@ -44,7 +47,8 @@ MOTOR = 'motor'
 TUNE_TELEOP_ON = ((1397, 0.08), (1976, 0.14))            # ピロリ↑
 TUNE_TELEOP_OFF = ((1976, 0.08), (1397, 0.14))           # ピロリ↓
 TUNE_REFUSED = ((1175, 0.14), (0, 0.07), (1175, 0.26))       # ブッブー (低く長く 2 回)
-TUNE_STOP_ZONE = ((1568, 0.07), (0, 0.07), (1568, 0.07))    # ピッ、ピッ
+Tune = tuple[tuple[int, float], ...]
+TUNE_STOP_ZONE: Final[Tune] = ((1568, 0.07), (0, 0.07), (1568, 0.07))  # ピッ、ピッ
 TUNE_MOTOR_ON = (                                        # ピロリピロリ↑
     (1397, 0.07), (1976, 0.09), (0, 0.05), (1397, 0.07), (1976, 0.13),
 )
@@ -67,26 +71,38 @@ class TunePlayer:
     """
 
     def __init__(self):
-        self._notes = []
+        self._notes: Tune = ()
         self._index = 0
         self._until = 0.0
         self._frequency = 0
+        self._pending_stops = 0
+        self._pending_mode: Tune | None = None
 
-    def start(self, tune, now):
-        """旋律を頭から鳴らし始める。鳴っている途中なら差し替える.
+    def start(self, tune: Tune, now: float) -> None:
+        """停止音を別の通知で消さず、先に始まったほうを最後まで鳴らす.
 
         Args:
             tune: (周波数 [Hz], 長さ [s]) の並び。
             now: 単調増加の秒 (time.monotonic())。
         """
-        self._notes = list(tune)
+        if self.playing and tune is TUNE_STOP_ZONE:
+            self._pending_stops += 1
+        elif self._notes is TUNE_STOP_ZONE:
+            self._pending_mode = tune
+        else:
+            self._begin(tune, now)
+
+    def _begin(self, tune: Tune, now: float) -> None:
+        self._notes = tune
         self._index = 0
         # 1 音目は次の update() で拾う (start() では何も返さない)。
         self._until = now
 
     def stop(self):
         """鳴らしかけを捨てる。無音そのものは呼び出し側が出す."""
-        self._notes = []
+        self._notes = ()
+        self._pending_stops = 0
+        self._pending_mode = None
         self._index = 0
         self._frequency = 0
 
@@ -111,11 +127,17 @@ class TunePlayer:
                 changed = True
 
         if self._notes and self._index >= len(self._notes) and now >= self._until:
-            self._notes = []
+            self._notes = ()
             self._index = 0
             if self._frequency != 0:
                 self._frequency = 0
                 changed = True
+            if self._pending_mode is not None:
+                self._begin(self._pending_mode, now)
+                self._pending_mode = None
+            elif self._pending_stops:
+                self._pending_stops -= 1
+                self._begin(TUNE_STOP_ZONE, now)
 
         return changed, self._frequency
 
