@@ -88,14 +88,23 @@ class TestJoyTeleop(unittest.TestCase):
             joy.axes[1], joy.axes[5] = 1.0, -1.0  # 前進、RT を全引き
             wait_for_velocity((1.2, 1.2))
 
+            joy.axes[5] = 0.0
             joy.buttons[11] = 1  # 上
             wait_for_velocity((0.8, 1.2))  # 右スティックで旋回
+            joy.axes[5] = -0.5
+            wait_for_velocity((1.0, 1.2))  # 十字キーでも RT は引き量に比例
+            joy.buttons[10] = 1
+            wait_for_velocity((1.2, 1.2))  # 十字キーでも RB と RT は加算しない
+            joy.buttons[10], joy.axes[5] = 0, 0.0
             joy.axes[2] = 0.0
             wait_for_velocity((0.8, -1.2))  # 右を離すと左スティックで旋回
             joy.buttons[12] = 1  # 上下同時
             wait_for_velocity((0.0, 0.0))
             joy.buttons[11] = 0  # 下だけ
             wait_for_velocity((-0.5, 1.2))  # 左スティックの旋回を反転
+            joy.buttons[10] = 1
+            wait_for_velocity((-0.75, 1.2))  # RB 単独で後退の通常速度にも同じ倍率
+            joy.buttons[10] = 0
 
             joy.axes = [0.0] * 6
             joy.buttons[12], joy.buttons[13] = 0, 1  # 下を離し、左だけ

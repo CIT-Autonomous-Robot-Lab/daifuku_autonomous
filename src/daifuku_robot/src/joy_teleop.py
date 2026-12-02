@@ -22,9 +22,9 @@ robot_bringup.launch.py が joy:=true (既定) のとき joy_node と一緒に�
 
   * STARTを長押し          … teleop の入/切をトグルする (ピロリ↑ / ピロリ↓)
   * BACKを長押し           … モータ電源の入/切をトグルする (ピロリピロリ↑ / ↓)
-  * RB / RT               … RB は最大、RT は引き量に応じてスティックの前後速度の上限を上げる
+  * RB / RT               … RB は最大、RT は引き量に応じて前後速度をブーストする
   * B (丸) を押す          … 停止点で止まっている巡回を再開する (/waypoint/resume)
-  * 十字キーの上下          … 前後を固定速度にし、旋回はスティックで操作
+  * 十字キーの上下          … 前後を設定速度（ブースト時は増速）にし、旋回はスティックで操作
 
 左スティックで前後・旋回を操作し、右スティックの左右が不感帯を超えたときは
 旋回だけ右を優先する。後退入力中は旋回の向きを反転する。
@@ -413,12 +413,19 @@ class JoyTeleop(Node):
             return self._coast(dt)
 
         boost = pressed(self._buttons, self._button_boost)
-        if up:
-            linear = self._dpad_forward
-        elif down:
-            linear = -self._dpad_reverse
+        # game_controller_node は RT を解放時 0、全引き時 -1 で出す。
+        trigger = min(max(-axis(self._axes, self._axis_boost), 0.0), 1.0)
+        boost_fraction = 1.0 if boost else trigger
+        linear_max = self._linear_max + boost_fraction * (self._linear_boost - self._linear_max)
+        if up or down:
+            # 通常速度に対する倍率を揃え、十字キー固有の前進・後退速度の比を保つ。
+            scale = linear_max / self._linear_max if self._linear_max > 0.0 else 1.0
+            linear = (self._dpad_forward if up else -self._dpad_reverse) * scale
         else:
-            linear = self._stick_linear_speed(boost)
+            linear = axis_to_speed(
+                axis(self._axes, self._axis_linear),
+                self._deadzone, self._linear_min, linear_max,
+            )
 
         steering = axis(self._axes, self._axis_angular_right)
         if abs(steering) <= self._deadzone:
@@ -436,16 +443,6 @@ class JoyTeleop(Node):
         twist.linear.x = self._linear_ramp.update(linear, dt)
         twist.angular.z = self._angular_ramp.update(angular, dt)
         return twist
-
-    def _stick_linear_speed(self, boost: bool) -> float:
-        # game_controller_node は RT を解放時 0、全引き時 -1 で出す。
-        trigger = min(max(-axis(self._axes, self._axis_boost), 0.0), 1.0)
-        boost_fraction = 1.0 if boost else trigger
-        linear_max = self._linear_max + boost_fraction * (self._linear_boost - self._linear_max)
-        return axis_to_speed(
-            axis(self._axes, self._axis_linear),
-            self._deadzone, self._linear_min, linear_max,
-        )
 
     def _coast(self, dt):
         """上下同時押し・受信断・teleop を切ったときは目標をゼロにして刻む.

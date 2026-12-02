@@ -17,15 +17,15 @@ joy_teleop:
     axis_linear: 1          # 既定 1: 前後に使う軸 (左スティックの上下)。上が前進
     axis_angular: 0         # 既定 0: 左スティックの左右。前進・停止中は左が左旋回、後退入力中は逆
     axis_angular_right: 2   # 既定 2: 右スティックの左右。不感帯を超えたら左より優先し、後退入力中は逆
-    axis_boost: 5           # 既定 5: RT。引き量に応じてスティックの前後速度の上限を上げる
+    axis_boost: 5           # 既定 5: RT。引き量に応じて前後速度をブーストする
     deadzone: 0.15          # 既定 同左: この傾き以下は 0。超えたところで min_speed に飛ぶ
     yaw_tracking: true     # 既定 同左: IMU と odom が新鮮なとき、旋回追従と十字キー走行中の方位保持を補正する
 
     linear_min_speed: 0.1   # 既定 同左 [m/s]: スティックが不感帯を出た直後の速さ
     linear_max_speed: 0.8   # 既定 同左 [m/s]: スティック操作の通常上限
-    linear_boost_speed: 1.2 # 既定 同左 [m/s]: RB または RT 全引き時の前後速度の上限。加算しない
-    dpad_forward_speed: 0.8 # 既定 同左 [m/s]: 十字キー上の前進速度
-    dpad_reverse_speed: 0.5 # 既定 同左 [m/s]: 十字キー下の後進速度の大きさ
+    linear_boost_speed: 1.2 # 既定 同左 [m/s]: 最大ブースト時のスティック上限。十字キーの倍率にも使う
+    dpad_forward_speed: 0.8 # 既定 同左 [m/s]: 十字キー上の通常前進速度
+    dpad_reverse_speed: 0.5 # 既定 同左 [m/s]: 十字キー下の通常後退速度の大きさ
     angular_min_speed: 0.4  # 既定 同左 [rad/s]: 旋回の下限。並進と同じ考え方
     angular_max_speed: 1.2  # 既定 同左 [rad/s]: 旋回の上限
     angular_boost_speed: 1.2 # 既定 同左 [rad/s]: RB 時の旋回の上限。通常と同じ
@@ -40,10 +40,10 @@ joy_teleop:
 
     button_toggle: 6        # 既定 6: START。hold_seconds 長押しで teleop の入/切
     button_motor: 4         # 既定 4: BACK。単体で長押しするとモータ電源の入/切 (START と同時なら何もしない)
-    button_boost: 10        # 既定 10: RB。押しているあいだだけスティック走行の上限が boost 側になる
+    button_boost: 10        # 既定 10: RB。押している間は最大ブースト
     button_resume: 1        # 既定 1: B (丸)。押し始めに /waypoint/resume を 1 回出し、停止点で止まっている巡回を waypoint_runner が再開する
-    button_dpad_up: 11      # 既定 11: 十字キーの上。押している間は dpad_forward_speed で前進
-    button_dpad_down: 12    # 既定 12: 十字キーの下。押している間は dpad_reverse_speed で後退
+    button_dpad_up: 11      # 既定 11: 十字キーの上。押している間は前進
+    button_dpad_down: 12    # 既定 12: 十字キーの下。押している間は後退
     hold_seconds: 2.0       # 既定 同左 [s]: 長押しと判定するまでの時間。START も BACK も押し続けてこの時間が経った時点で成立する
 
     publish_rate: 20.0      # 既定 同左 [Hz]: /cmd_vel_teleop を出す周期。twist_mux の timeout 0.5 s より十分速く
