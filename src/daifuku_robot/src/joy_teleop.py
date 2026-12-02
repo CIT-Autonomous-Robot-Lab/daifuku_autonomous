@@ -170,13 +170,13 @@ from joy_buttons import (  # noqa: E402
     pressed,
     RateLimiter,
     TOGGLE,
+    Tune,
     TUNE_MOTOR_OFF,
     TUNE_MOTOR_ON,
     TUNE_REFUSED,
     TUNE_STOP_ZONE,
     TUNE_TELEOP_OFF,
     TUNE_TELEOP_ON,
-    Tune,
     TunePlayer,
 )
 from joy_motor import MotorPower  # noqa: E402
