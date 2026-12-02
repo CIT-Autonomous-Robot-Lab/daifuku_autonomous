@@ -27,7 +27,7 @@ from rclpy.executors import SingleThreadedExecutor
 from std_msgs.msg import Empty
 from tf2_ros import TransformBroadcaster
 
-from daifuku_navigation_launch.stop_zones import BACKGROUND, StopMask, StopMaskError
+from daifuku_navigation_launch.stop_zones import StopMask, StopMaskError
 
 
 @pytest.fixture
@@ -41,7 +41,7 @@ def mask_files(tmp_path: Path) -> tuple[Path, Path]:
     return mask_path, map_yaml
 
 
-def test_mask_keeps_first_pixel_and_separates_shades_and_diagonal_components(
+def test_mask_reads_raw_shades_with_map_rotation_and_image_row_order(
     mask_files: tuple[Path, Path],
 ) -> None:
     path, map_yaml = mask_files
@@ -49,16 +49,11 @@ def test_mask_keeps_first_pixel_and_separates_shades_and_diagonal_components(
     mask = StopMask.load(path, map_yaml)
     assert mask is not None
 
-    first = mask.zone_at(9.25, 0.25)
-    neighbor = mask.zone_at(9.25, 0.75)
-    other_color = mask.zone_at(9.25, 1.25)
-    diagonal_a = mask.zone_at(9.25, 2.25)
-    diagonal_b = mask.zone_at(9.75, 1.75)
-
-    assert first == neighbor
-    assert len({first, other_color, diagonal_a, diagonal_b, BACKGROUND, None}) == 6
-    assert mask.zone_at(9.75, 0.25) == BACKGROUND
-    assert mask.zone_at(10.25, 0.25) is None
+    assert mask.shade_at(9.25, 0.25) == 10  # The first raster byte resembles white space.
+    assert mask.shade_at(9.25, 1.25) == 64
+    assert mask.shade_at(9.25, 2.25) == mask.shade_at(9.75, 1.75) == 10
+    assert mask.shade_at(9.75, 0.25) == 255
+    assert mask.shade_at(10.25, 0.25) is None
 
 
 def test_mask_rejects_wrong_dimensions_even_with_same_number_of_pixels(
@@ -135,9 +130,14 @@ class GateBus:
 @pytest.fixture
 def bus(mask_files: tuple[Path, Path], request: pytest.FixtureRequest) -> Iterator[GateBus]:
     mask, map_yaml = mask_files
-    if getattr(request, 'param', None) == 'blank':
+    mode = getattr(request, 'param', None)
+    if mode == 'blank':
         mask = Path(get_package_share_directory('daifuku_maps')) / 'maps/stop_zones_blank.pgm'
         map_yaml = map_yaml.with_name('not-loaded.yaml')
+    elif mode == 'ordered':
+        header = b'P5\n10 2\n255\n'
+        (map_yaml.parent / 'map.pgm').write_bytes(header + bytes([255] * 20))
+        mask.write_bytes(header + bytes([0, 1, 3, 2, 3, 255, 4, 1, 254, 5] + [255] * 10))
     gate_script = Path(__file__).resolve().parents[1] / 'src/stop_zone_gate.py'
     rclpy.init(args=['--ros-args', '-p', f'mask:={mask}', '-p', f'map_yaml:={map_yaml}'])
     executor = SingleThreadedExecutor()
@@ -163,33 +163,65 @@ def test_installed_blank_mask_passes_velocity_without_pose(bus: GateBus) -> None
     assert bus.stops == []
 
 
-def test_resume_remembers_each_component_on_reentry(bus: GateBus) -> None:
+@pytest.mark.parametrize('bus', ['ordered'], indirect=True)
+def test_stop_counter_jumps_to_detected_number_plus_one(bus: GateBus) -> None:
+    bus.position = 5.5  # White background.
     bus.expect_velocity((0.4, 0.3))
-    bus.resume()  # A press outside a stop cannot pre-authorize the next region.
-    bus.ticks(3)
+    bus.resume()  # A press outside a stop must not pre-authorize the next number.
+    bus.position = 0.5  # 0 is background too.
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.4, 0.3)}
 
-    bus.position = 0.5
+    bus.position = 1.5  # 1 -> next minimum 2.
     bus.expect_velocity((0.0, 0.0))
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
-    bus.position = 1.5  # Still the same component.
-    bus.expect_velocity((0.4, 0.3))
-    bus.position = 2.5  # Different shade, touching the first region.
+    bus.position = 7.5  # Another 1 is already below the counter.
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.4, 0.3)}
+
+    bus.position = 2.5  # 3 -> next minimum 4, even though 2 was never visited.
     bus.expect_velocity((0.0, 0.0))
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
-    bus.position = 3.5
-    bus.ticks(4)
-    for position in (2.5, 0.5):  # Both acknowledged components stay released.
+    for position in (3.5, 4.5, 1.5):  # Unvisited 2, another 3, then the original 1.
         bus.position = position
         bus.output.clear()
         bus.ticks(6)
         assert set(bus.output) == {(0.4, 0.3)}
-    bus.position = 4.5  # Same shade as the first component, disconnected.
+    bus.position = 6.5  # Exact next minimum, 4.
     bus.expect_velocity((0.0, 0.0))
+    bus.resume()
+    bus.expect_velocity((0.4, 0.3))
+    bus.position = 8.5  # Highest stop number, 254.
+    bus.expect_velocity((0.0, 0.0))
+    bus.resume()
+    bus.expect_velocity((0.4, 0.3))
+    for position in (9.5, 5.5):  # 5 and white still pass with a minimum of 255.
+        bus.position = position
+        bus.output.clear()
+        bus.ticks(6)
+        assert set(bus.output) == {(0.4, 0.3)}
 
 
-def test_resume_after_overshoot_releases_the_zone_that_caused_the_stop(bus: GateBus) -> None:
+@pytest.mark.parametrize('bus', ['ordered'], indirect=True)
+def test_braking_into_higher_number_does_not_consume_it_before_resume(bus: GateBus) -> None:
+    bus.position = 1.5
+    bus.expect_velocity((0.0, 0.0))
+    bus.position = 2.5
+    bus.ticks(6)
+    bus.resume()
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.0, 0.0)}
+
+    bus.resume()
+    bus.expect_velocity((0.4, 0.3))
+
+
+def test_stop_stays_held_when_leaving_zone_before_resume(bus: GateBus) -> None:
     bus.expect_velocity((0.4, 0.3))
     bus.position = 0.5
     bus.expect_velocity((0.0, 0.0))

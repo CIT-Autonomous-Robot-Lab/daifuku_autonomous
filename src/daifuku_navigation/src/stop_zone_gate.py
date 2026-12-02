@@ -27,7 +27,7 @@ from std_msgs.msg import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from daifuku_navigation_launch.stop_zone_state import StopZoneState
-from daifuku_navigation_launch.stop_zones import StopMask, ZoneId
+from daifuku_navigation_launch.stop_zones import StopMask
 
 
 _ODOM_MAX_AGE_NS: Final = 250_000_000
@@ -74,7 +74,7 @@ class StopZoneGate(Node):
         )
         self.create_timer(0.05, self._tick)
 
-    def _zone_at(self, now_ns: int) -> ZoneId | None:
+    def _shade_at(self, now_ns: int) -> int | None:
         assert self._mask is not None  # Position callbacks exist only with painted zones.
         odom = self._odom
         if (odom is None or odom.header.frame_id != 'odom'
@@ -95,19 +95,22 @@ class StopZoneGate(Node):
         age = now_ns - min(map_stamp, self._map_seen_ns)
         if map_stamp <= 0 or not 0 <= age <= _MAP_TF_MAX_AGE_NS:
             return None
-        return self._mask.zone_at(*_map_xy(odom.pose.pose.position, correction.transform))
+        return self._mask.shade_at(*_map_xy(odom.pose.pose.position, correction.transform))
 
     def _refresh(self) -> None:
         was_holding = self._state.holding
-        previous_zone = self._state.zone
+        previous_shade = self._state.shade
         previous_wait = self._state.waiting
-        self._state.observe(self._zone_at(self.get_clock().now().nanoseconds))
+        self._state.observe(self._shade_at(self.get_clock().now().nanoseconds))
         if not was_holding and self._state.holding:
             self._out.publish(Twist())
-        if self._state.zone is None and previous_zone is not None:
+        if self._state.shade is None and previous_shade is not None:
             self.get_logger().warning('Stop zone position lost; waiting for fresh pose and resume')
-        if self._state.waiting is not None and self._state.waiting != previous_wait:
-            self.get_logger().info(f'Zone {self._state.waiting} holds motion; waiting for resume')
+        waiting = self._state.waiting
+        if waiting is not None and waiting != previous_wait:
+            self.get_logger().info(
+                f'Stop zone PGM {waiting} holds motion; waiting for resume',
+            )
 
     def _on_odom(self, msg: Odometry) -> None:
         self._odom = msg
@@ -127,7 +130,7 @@ class StopZoneGate(Node):
 
     def _on_resume(self, _msg: Empty) -> None:
         # Do not let a press meant for the old pose clear a newly discovered hold.
-        was_ready = self._state.zone is not None and self._state.holding
+        was_ready = self._state.shade is not None and self._state.holding
         previous_wait = self._state.waiting
         self._refresh()
         if was_ready and previous_wait == self._state.waiting and self._state.resume():

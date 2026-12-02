@@ -12,24 +12,22 @@
 # limitations under the License.
 """Read the stop mask in the planning map's pixel grid."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from math import cos, floor, isfinite, sin
 from pathlib import Path
 import re
-from typing import BinaryIO, Final, NewType
+from typing import BinaryIO, Final
 
 import yaml
 
 
-ZoneId = NewType('ZoneId', int)
-BACKGROUND: Final = ZoneId(0)
+FIRST_STOP_SHADE: Final = 1
+BACKGROUND_SHADE: Final = 255
 _GAP: Final = rb'(?:\s|#[^\n]*\n)+'
 _PGM_HEADER: Final = re.compile(
     rb'(P[25])' + _GAP + rb'([0-9]+)' + _GAP + rb'([0-9]+)' + _GAP
     + rb'([0-9]+)(?:\r\n|\s)',
 )
-_PAINT: Final = re.compile(rb'[^\xff]+')
 
 
 class StopMaskError(ValueError):
@@ -48,32 +46,6 @@ def _pgm_header(stream: BinaryIO, path: Path) -> tuple[bytes, int, int, int]:
     return mode, width, height, maxval
 
 
-def _label(pixels: bytes, width: int) -> dict[int, ZoneId]:
-    labels: dict[int, ZoneId] = {}
-    next_id = 0
-    for run in _PAINT.finditer(pixels):
-        for seed in range(run.start(), run.end()):
-            if seed in labels:
-                continue
-            next_id += 1
-            zone = ZoneId(next_id)
-            shade = pixels[seed]
-            labels[seed] = zone
-            pending = [seed]
-            while pending:
-                index = pending.pop()
-                col = index % width
-                neighbors = (index - width, index + width,
-                             index - 1 if col > 0 else -1,
-                             index + 1 if col + 1 < width else -1)
-                for neighbor in neighbors:
-                    if (0 <= neighbor < len(pixels) and pixels[neighbor] == shade
-                            and neighbor not in labels):
-                        labels[neighbor] = zone
-                        pending.append(neighbor)
-    return labels
-
-
 @dataclass(frozen=True, slots=True)
 class StopMask:
     """A separate 8-bit mask aligned to the native planning map grid."""
@@ -82,11 +54,11 @@ class StopMask:
     height: int
     resolution: float
     origin: tuple[float, float, float]
-    labels: Mapping[int, ZoneId]
+    pixels: bytes
 
     @classmethod
     def load(cls, mask: Path, map_yaml: Path) -> 'StopMask | None':
-        """Align a painted mask to the planning PGM; all-white needs no grid."""
+        """Align a numbered mask to the planning PGM; background needs no grid."""
         with mask.open('rb') as stream:
             mode, width, height, maxval = _pgm_header(stream, mask)
             if maxval != 255:
@@ -99,7 +71,7 @@ class StopMask:
                 raise StopMaskError(f'{mask}: invalid grayscale pixel') from exc
         if len(pixels) != width * height:
             raise StopMaskError(f'{mask}: PGM pixel count does not match its header')
-        if pixels.count(255) == len(pixels):
+        if pixels.count(0) + pixels.count(BACKGROUND_SHADE) == len(pixels):
             return None
         try:
             with map_yaml.open(encoding='utf-8') as stream:
@@ -115,10 +87,10 @@ class StopMask:
             _, expected_width, expected_height, _ = _pgm_header(stream, image)
         if (width, height) != (expected_width, expected_height):
             raise StopMaskError(f'{mask}: expected {expected_width}×{expected_height}')
-        return cls(width, height, resolution, (x, y, yaw), _label(pixels, width))
+        return cls(width, height, resolution, (x, y, yaw), pixels)
 
-    def zone_at(self, x: float, y: float) -> ZoneId | None:
-        """Return a component, background (0), or None for an invalid position."""
+    def shade_at(self, x: float, y: float) -> int | None:
+        """Return the unchanged PGM value, or None for an invalid position."""
         ox, oy, yaw = self.origin
         dx, dy = x - ox, y - oy
         u = (cos(yaw) * dx + sin(yaw) * dy) / self.resolution
@@ -126,4 +98,4 @@ class StopMask:
         if not (0 <= u < self.width and 0 <= v < self.height):
             return None
         index = (self.height - 1 - floor(v)) * self.width + floor(u)
-        return self.labels.get(index, BACKGROUND)
+        return self.pixels[index]
