@@ -27,6 +27,7 @@ import launch_testing.util
 import pytest
 import rclpy
 from sensor_msgs.msg import Joy
+from std_msgs.msg import Int16
 
 
 @pytest.mark.launch_test
@@ -34,8 +35,11 @@ def generate_test_description() -> tuple[LaunchDescription, dict[str, Node]]:
     params = get_package_share_directory('daifuku_config') + '/robot/robot/joy_teleop.yaml'
     teleop = Node(
         package='daifuku_robot', executable='joy_teleop.py',
-        parameters=[params, {'hold_seconds': 0.15, 'buzzer': False, 'leds': False}],
-        remappings=[('joy', '/dpad_test/joy'), ('cmd_vel_teleop', '/dpad_test/cmd_vel')],
+        parameters=[params, {'hold_seconds': 0.15, 'leds': False}],
+        remappings=[
+            ('joy', '/dpad_test/joy'), ('cmd_vel_teleop', '/dpad_test/cmd_vel'),
+            ('buzzer', '/dpad_test/buzzer'), ('motor_power', '/dpad_test/motor_power'),
+        ],
     )
     return LaunchDescription([
         teleop,
@@ -52,8 +56,19 @@ class TestJoyTeleop(unittest.TestCase):
         publisher = node.create_publisher(Joy, '/dpad_test/joy', 10)
         received: list[Twist] = []
         node.create_subscription(Twist, '/dpad_test/cmd_vel', received.append, 10)
+        tones: list[int] = []
+        node.create_subscription(
+            Int16, '/dpad_test/buzzer', lambda msg: tones.append(msg.data), 10,
+        )
         joy = Joy(axes=[0.0] * 6, buttons=[0] * 15)
         timer = node.create_timer(0.05, lambda: publisher.publish(joy))
+
+        def wait_for_tune(expected: list[int]) -> None:
+            deadline = time.monotonic() + 3.0
+            while len(tones) < len(expected) and time.monotonic() < deadline:
+                rclpy.spin_once(node, timeout_sec=0.05)
+            assert tones == expected
+            tones.clear()
 
         def wait_for_velocity(expected: tuple[float, float], *, samples: int = 3) -> None:
             received.clear()
@@ -76,6 +91,10 @@ class TestJoyTeleop(unittest.TestCase):
             joy.buttons[6] = 1  # START
             wait_for_velocity((0.0, 0.0))
             joy.buttons[6] = 0
+            wait_for_tune([1397, 1976, 0])
+            joy.buttons[4] = 1  # BACK。モータ電源サービスがないので拒否音が鳴る。
+            wait_for_tune([1175, 0, 1175, 0])  # 無音になったあとも次の旋律が鳴る
+            joy.buttons[4] = 0
             joy.axes[0] = 0.1500005  # 不感帯をわずかに超える
             wait_for_velocity((0.0, 0.4))
             joy.axes[0], joy.axes[1], joy.axes[2] = -1.0, -1.0, 1.0

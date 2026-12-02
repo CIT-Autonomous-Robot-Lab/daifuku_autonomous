@@ -287,9 +287,11 @@ class JoyTeleop(Node):
         # ブザーは本体ドライバが購読する。買い手が居なくても publish は通るので、
         # 立っていない・ピンを掴めていないときは黙るだけになる。
         self._buzzer_pub = None
+        self._tune_timer = None
         if bool(value('buzzer')):
             self._buzzer_pub = self.create_publisher(Int16, 'buzzer', 10)
-            self.create_timer(TUNE_PERIOD, self._tune_tick)
+            self._tune_timer = self.create_timer(TUNE_PERIOD, self._tune_tick)
+            self._tune_timer.cancel()  # 無音時は 100 Hz で executor を起こさない。
 
         # LED も同じくドライバが購読する。こちらは旋律ではなく現在の状態なので、
         # 変化時と 1 秒ごとの両方で出す (_publish_state と同じ枝)。
@@ -590,9 +592,10 @@ class JoyTeleop(Node):
 
     def _play(self, tune):
         """モードが変わったことを音で伝える。鳴らなくても走行には影響しない."""
-        if self._buzzer_pub is None:
+        if self._tune_timer is None:
             return
         self._tune.start(tune, time.monotonic())
+        self._tune_timer.reset()
 
     def _refuse(self, message, warning=False):
         """押されたが効かなかったことを、ログと音の両方で伝える.
@@ -614,6 +617,8 @@ class JoyTeleop(Node):
             message = Int16()
             message.data = frequency
             self._buzzer_pub.publish(message)
+        if not self._tune.playing:
+            self._tune_timer.cancel()
 
     def stop(self):
         """終了時に最後の指令と最後の音をゼロにしておく.
