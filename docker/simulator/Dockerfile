@@ -80,8 +80,13 @@ RUN test -f /opt/ros2_rust_ws/install/local_setup.bash \
 RUN source /opt/ros/humble/setup.bash \
     && source /opt/ros2_rust_ws/install/local_setup.bash \
     && cd /opt/usim_vtc_ws \
+    && if test -f src/value_iteration3/vi_costmap_msgs/package.xml; then \
+         colcon build --base-paths src/value_iteration3/vi_costmap_msgs \
+           --cmake-args -DCMAKE_BUILD_TYPE=Release \
+         && source install/local_setup.bash; \
+       fi \
     && colcon build --parallel-workers "${BUILD_JOBS}" \
-         --packages-up-to daifuku_config daifuku_bringup raspicat_driver daifuku_robot \
+         --packages-select daifuku_config daifuku_bringup raspicat_driver daifuku_robot \
                            daifuku_perception daifuku_localization daifuku_navigation \
                            daifuku_mapping daifuku_maps \
                            emcl2 raspicat_description vi_planner \

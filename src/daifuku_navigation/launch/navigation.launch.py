@@ -110,7 +110,7 @@ def generate_launch_description():
             Node(package='daifuku_navigation', executable='tf_pose.py',
                  condition=UnlessCondition(vi_localization), remappings=tf,
                  parameters=[{'use_sim_time': sim}], **common),
-            Node(package='daifuku_navigation', executable="static_costmap.py",
+            Node(package='daifuku_navigation', executable='static_costmap.py',
                  condition=LaunchConfigurationNotEquals('costmap_yaml', ''),
                  parameters=[{
                      'use_sim_time': sim,
