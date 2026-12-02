@@ -242,7 +242,7 @@ class OverlayTest(unittest.TestCase):
                     expected = reference['vi_planner']['ros__parameters']
                     self.assertEqual(params['map_scale'], 1)
                     expected.update(
-                        map_scale=1, map_penalty_radius=map_radius, waypoint_prefetch=False,
+                        map_scale=1, map_penalty_radius=map_radius, early_start=False,
                     )
                     self.assertEqual(params, expected)
 
