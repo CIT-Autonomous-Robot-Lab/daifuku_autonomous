@@ -75,6 +75,7 @@ _MAP_ARGS = {'navigation': 'map', 'localization': 'map_loc'}
 # 相手が居ない)。emcl3d を選んだのに決まらなければ resolve_map が落とす。
 POINTCLOUD_KEY = 'pointcloud'
 COSTMAP_KEY: Final = 'costmap'
+STOP_ZONES_KEY: Final = 'stop_zones'
 
 _MAP_EXAMPLE = (
     '  site:\n'
@@ -110,13 +111,14 @@ def declared_maps(context):
             '役ごとに 2 枚書きます。\n' + _MAP_EXAMPLE
             + '同じ地図で走らせるときも 2 行とも書いてください。'
         )
-    unknown = sorted(k for k in declared if k not in MAP_ROLES + (POINTCLOUD_KEY, COSTMAP_KEY))
+    optional = (POINTCLOUD_KEY, COSTMAP_KEY, STOP_ZONES_KEY)
+    unknown = sorted(k for k in declared if k not in MAP_ROLES + optional)
     if unknown:
         raise RuntimeError(
             f'overrides:{site} の site: map: に知らない役があります: '
             f"{', '.join(unknown)}\n"
             f"書けるのは {' / '.join(MAP_ROLES)} の 2 つと、任意の "
-            f'{POINTCLOUD_KEY} (localization:=emcl3d の PCD) / {COSTMAP_KEY} だけです。\n'
+            f"{', '.join(optional)} だけです。\n"
             + _MAP_EXAMPLE
         )
     missing = [r for r in MAP_ROLES if not str(declared.get(r) or '').strip()]
@@ -243,6 +245,15 @@ def resolve_map(context, *args, **kwargs):
     selected = value(context, 'localization')
     if selected == 'emcl3d':
         actions += _resolve_pointcloud(context, site)
+    declared_mask = (site_meta(context).get('map') or {}).get(STOP_ZONES_KEY, '')
+    if not isinstance(declared_mask, str):
+        raise RuntimeError('site.map.stop_zones must be a PGM path')
+    if declared_mask.strip():
+        mask = _map_path(declared_mask)
+        explicit_mask = value(context, 'stop_zone_mask')
+        if explicit_mask and os.path.realpath(explicit_mask) != os.path.realpath(mask):
+            raise RuntimeError('stop_zone_mask:= differs from site.map.stop_zones')
+        actions.append(SetLaunchConfiguration('stop_zone_mask', mask))
 
     # emcl3d は /map_loc を読まない (PCD を直に読む) ので、2 枚が別でも害は無い。
     if os.path.realpath(resolved['navigation']) != os.path.realpath(

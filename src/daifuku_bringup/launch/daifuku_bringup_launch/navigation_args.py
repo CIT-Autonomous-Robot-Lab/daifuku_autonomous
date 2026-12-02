@@ -51,6 +51,7 @@ def declare_navigation_arguments(site: str | None) -> list[DeclareLaunchArgument
         'map': '',
         'map_loc': '',
         'map_pcd': '',
+        'stop_zone_mask': '',
         'namespace': '',
         'use_namespace': 'false',
         'use_sim_time': 'false',

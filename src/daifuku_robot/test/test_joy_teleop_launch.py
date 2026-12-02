@@ -27,7 +27,7 @@ import launch_testing.util
 import pytest
 import rclpy
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Int16
+from std_msgs.msg import Empty, Int16
 
 
 @pytest.mark.launch_test
@@ -39,6 +39,7 @@ def generate_test_description() -> tuple[LaunchDescription, dict[str, Node]]:
         remappings=[
             ('joy', '/dpad_test/joy'), ('cmd_vel_teleop', '/dpad_test/cmd_vel'),
             ('buzzer', '/dpad_test/buzzer'), ('motor_power', '/dpad_test/motor_power'),
+            ('stop_zone/stopped', '/dpad_test/zone_stopped'),
         ],
     )
     return LaunchDescription([
@@ -54,6 +55,7 @@ class TestJoyTeleop(unittest.TestCase):
         rclpy.init()
         node = rclpy.create_node('dpad_test')
         publisher = node.create_publisher(Joy, '/dpad_test/joy', 10)
+        stopped = node.create_publisher(Empty, '/dpad_test/zone_stopped', 10)
         received: list[Twist] = []
         node.create_subscription(Twist, '/dpad_test/cmd_vel', received.append, 10)
         tones: list[int] = []
@@ -92,6 +94,9 @@ class TestJoyTeleop(unittest.TestCase):
             wait_for_velocity((0.0, 0.0))
             joy.buttons[6] = 0
             wait_for_tune([1397, 1976, 0])
+            assert stopped.get_subscription_count() == 1
+            stopped.publish(Empty())
+            wait_for_tune([1568, 0, 1568, 0])
             joy.buttons[4] = 1  # BACK。モータ電源サービスがないので拒否音が鳴る。
             wait_for_tune([1175, 0, 1175, 0])  # 無音になったあとも次の旋律が鳴る
             joy.buttons[4] = 0

@@ -199,7 +199,9 @@ navigation / mapping / `scan_pipeline`のlaunchが`scan.py`の1つの表から
 地図配信の`nav2_map_server`、AMCL、速度平滑化の`nav2_velocity_smoother`、
 それらを管理する`nav2_lifecycle_manager`は残ります。BT、NavFn、DWB、
 コストマップ、Nav2のbehavior・waypoint followerは起動しません。
-`velocity_smoother:=false`ならnavigation側のsmootherとマネージャも立ちません。
+既定の自律速度経路では、`stop_zone_gate` が `/cmd_vel_nav` を受けて
+`/cmd_vel_gated` を smoother に渡します。`velocity_smoother:=false` では、
+ゲート、smoother、smoother 用マネージャは立ちません。
 
 RVizの「Nav2 Goal」は使用できます。「Navigation 2」パネルは追加しないでください。
 自前パネルのwaypoint表示と役割が重なり、巡回の操作が2系統になります。

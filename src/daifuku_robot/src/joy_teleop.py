@@ -170,9 +170,11 @@ from joy_buttons import (  # noqa: E402
     pressed,
     RateLimiter,
     TOGGLE,
+    Tune,
     TUNE_MOTOR_OFF,
     TUNE_MOTOR_ON,
     TUNE_REFUSED,
+    TUNE_STOP_ZONE,
     TUNE_TELEOP_OFF,
     TUNE_TELEOP_ON,
     TunePlayer,
@@ -280,8 +282,7 @@ class JoyTeleop(Node):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
         self.create_subscription(Joy, 'joy', self._on_joy, 10)
-        # 停止点で止まった巡回の再開。受けるのは機体側の waypoint_runner で、
-        # 止まっていなければ聞き流す。RViz の PC が居なくても届く。
+        # 停止点と停止領域の再開。RViz の PC が居なくても届く。
         self._resume_pub = self.create_publisher(Empty, 'waypoint/resume', 10)
 
         # ブザーは本体ドライバが購読する。買い手が居なくても publish は通るので、
@@ -292,6 +293,7 @@ class JoyTeleop(Node):
             self._buzzer_pub = self.create_publisher(Int16, 'buzzer', 10)
             self._tune_timer = self.create_timer(TUNE_PERIOD, self._tune_tick)
             self._tune_timer.cancel()  # 無音時は 100 Hz で executor を起こさない。
+            self.create_subscription(Empty, 'stop_zone/stopped', self._on_stop_zone, 10)
 
         # LED も同じくドライバが購読する。こちらは旋律ではなく現在の状態なので、
         # 変化時と 1 秒ごとの両方で出す (_publish_state と同じ枝)。
@@ -590,12 +592,13 @@ class JoyTeleop(Node):
 
     # ── 音 ──────────────────────────────────────────────────────────────
 
-    def _play(self, tune):
+    def _play(self, tune: Tune) -> None:
         """モードが変わったことを音で伝える。鳴らなくても走行には影響しない."""
         if self._tune_timer is None:
             return
         self._tune.start(tune, time.monotonic())
-        self._tune_timer.reset()
+        if self._tune_timer.is_canceled():
+            self._tune_timer.reset()
 
     def _refuse(self, message, warning=False):
         """押されたが効かなかったことを、ログと音の両方で伝える.
@@ -609,6 +612,9 @@ class JoyTeleop(Node):
         else:
             self.get_logger().error(message)
         self._play(TUNE_REFUSED)
+
+    def _on_stop_zone(self, _msg: Empty) -> None:
+        self._play(TUNE_STOP_ZONE)
 
     def _tune_tick(self):
         """音の変わり目だけを /buzzer へ出す."""

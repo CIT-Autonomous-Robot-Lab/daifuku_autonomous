@@ -16,9 +16,9 @@ import importlib.util
 from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
-from daifuku_config import params
+from daifuku_config import layers, params
 from launch import LaunchContext
-from launch.actions import DeclareLaunchArgument, GroupAction
+from launch.actions import DeclareLaunchArgument, GroupAction, SetLaunchConfiguration
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node
 import pytest
@@ -178,3 +178,90 @@ def test_configured_costmap_rejects_a_planner_that_cannot_consume_it(
 
     with pytest.raises(RuntimeError, match='cannot accept a static costmap'):
         backends.validate_vi_package(context)
+
+
+@pytest.mark.parametrize('enabled,smooth,expected_input', [
+    (False, True, 'cmd_vel_gated'),
+    (False, False, None),
+    (True, True, 'cmd_vel_gated'),
+    (True, False, None),
+])
+def test_stop_mask_routes_autonomous_commands_without_a_bypass(
+    tmp_path: Path, enabled: bool, smooth: bool, expected_input: str | None,
+) -> None:
+    root = Path(get_package_share_directory('daifuku_navigation'))
+    module = _load(root / 'launch/navigation.launch.py')
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text('velocity_smoother:\n  ros__parameters:\n    use_sim_time: false\n')
+    mask = tmp_path / "site's mask.pgm"
+    mask.touch()
+    context = LaunchContext()
+    context.launch_configurations.update({
+        'params_file': str(params_file), 'map': '/planning.yaml',
+        'stop_zone_mask': str(mask) if enabled else '',
+        'velocity_smoother': str(smooth).lower(),
+    })
+    description = module.generate_launch_description()
+    for action in description.entities:
+        if isinstance(action, DeclareLaunchArgument):
+            action.execute(context)
+    if enabled and not smooth:
+        with pytest.raises(RuntimeError, match='velocity_smoother'):
+            module.configure_stop_zone_mask(context)
+        return
+    for action in module.configure_stop_zone_mask(context):
+        action.execute(context)
+    if smooth:
+        default = Path(get_package_share_directory('daifuku_maps')) / 'maps/stop_zones_blank.pgm'
+        assert context.launch_configurations['stop_zone_mask'] == str(mask if enabled else default)
+    group = next(action for action in description.entities if isinstance(action, GroupAction))
+    nodes = [action for action in group.get_sub_entities() if isinstance(action, Node)]
+    active = [node for node in nodes if node.condition is None or node.condition.evaluate(context)]
+    assert sum(node.node_executable == 'stop_zone_gate.py' for node in active) == int(smooth)
+    planner = next(node for node in active if node.node_package == 'vi_planner')
+    planner._perform_substitutions(context)
+    assert dict(planner.expanded_remapping_rules)['cmd_vel'] == (
+        'cmd_vel_nav' if smooth else 'cmd_vel_smooth')
+    smoothers = [node for node in active if node.node_package == 'nav2_velocity_smoother']
+    if smooth:
+        smoother, = smoothers
+        smoother._perform_substitutions(context)
+        routes = dict(smoother.expanded_remapping_rules)
+        assert routes['cmd_vel'] == expected_input
+        assert routes['cmd_vel_smoothed'] == 'cmd_vel_smooth'
+    else:
+        assert not smoothers
+
+
+def test_site_override_replaces_stop_mask_using_maps_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from daifuku_navigation_launch import nav2_params
+
+    maps = tmp_path / 'maps'
+    maps.mkdir()
+    (maps / 'plan.yaml').touch()
+    (maps / 'cost.yaml').touch()
+    (tmp_path / 'base.yaml').write_text(
+        'site:\n  map:\n    navigation: plan.yaml\n    localization: plan.yaml\n'
+        '    costmap: cost.yaml\n    stop_zones: first.pgm\n',
+    )
+    (tmp_path / 'painted.yaml').write_text('site:\n  map:\n    stop_zones: second.pgm\n')
+    monkeypatch.setattr(layers, 'overrides_path', lambda name: str(tmp_path / f'{name}.yaml'))
+    monkeypatch.setattr(nav2_params, 'get_package_share_directory', lambda _name: str(tmp_path))
+    context = LaunchContext()
+    context.launch_configurations.update({
+        'overrides': 'base,painted', 'extra_params_file': '', 'localization': 'emcl2',
+        'map': '', 'map_loc': '', 'stop_zone_mask': '',
+    })
+
+    actions = nav2_params.resolve_map(context) + nav2_params.resolve_costmap(
+        context, fixed_site=True,
+    )
+    for action in actions:
+        if isinstance(action, SetLaunchConfiguration):
+            action.execute(context)
+
+    assert context.launch_configurations['stop_zone_mask'] == str(maps / 'second.pgm')
+    assert context.launch_configurations['map'] == str(maps / 'plan.yaml')
+    assert context.launch_configurations['costmap_yaml'] == str(maps / 'cost.yaml')

@@ -1,0 +1,5 @@
+P2
+# Shared empty stop mask. No position can belong to a stop zone.
+1 1
+255
+255
