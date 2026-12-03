@@ -10,7 +10,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""公開入口 navigation.vtc.launch.py を偽ロボットで走らせる E2E (README の E2E-01〜04)."""
+"""公開入口 navigation.vtc.launch.py を偽ロボットまたは Gazebo で走らせる E2E."""
 
 from collections.abc import Callable
 import math
@@ -43,10 +43,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import Joy, LaserScan
 from std_msgs.msg import Float32, Int16
+from std_srvs.srv import SetBool
 from tf2_ros import Buffer, TransformListener
 import yaml
 
 HERE = Path(__file__).resolve().parent
+GAZEBO = os.getenv('E2E_SIM') == 'gazebo'
+FAKE_ONLY = unittest.skipIf(GAZEBO, 'requires fake robot fault injection')
 sys.path.insert(0, str(HERE))
 from fake_robot import FAULTS  # noqa: E402
 from world import footprint_hits, Grid, read_map, START, write_map  # noqa: E402
@@ -56,8 +59,15 @@ GOAL_TOLERANCE_M = 0.6
 LOCALIZATION_TOLERANCE_M = 0.25
 LOCALIZATION_TOLERANCE_RAD = math.radians(10.0)
 STOPPED_SPEED = 1e-3
+# Gazebo の車体はゼロ指令でもわずかに揺れる。軸ごとに停止を判定する。
+GAZEBO_STILL_LINEAR = 0.01
+GAZEBO_STILL_ANGULAR = 0.02
 # 仕切り壁を回り込んだ先。START から直進では届かない。
 GOAL = (8.5, 1.5)
+# Gazebo では開けた区間で、実際に車輪を動かして走行と停止を確認する。
+GAZEBO_GOAL = (3.0, 0.5)
+GAZEBO_CANCEL_GOAL = (3.0, 2.5)
+GAZEBO_MAX_GOAL_PATH_M = 5.0
 # START から GOAL へ仕切りの上端を回る最短経路は約 10 m。
 MAX_GOAL_PATH_M = 15.0
 MAX_GOAL_TIME_S = 120.0
@@ -81,8 +91,12 @@ MAP_YAML: Path | None = None
 @pytest.mark.launch_test
 def generate_test_description():
     global MAP_YAML
-    workdir = Path(tempfile.mkdtemp(prefix='daifuku_e2e_'))
-    MAP_YAML = write_map(workdir)
+    if GAZEBO:
+        workdir = Path(os.environ['E2E_GAZEBO_WORK'])
+        MAP_YAML = workdir / 'e2e_map.yaml'
+    else:
+        workdir = Path(tempfile.mkdtemp(prefix='daifuku_e2e_'))
+        MAP_YAML = write_map(workdir)
     map_yaml = str(MAP_YAML)
     entry = os.path.join(
         get_package_share_directory('daifuku_bringup'), 'launch', 'navigation.vtc.launch.py',
@@ -92,6 +106,7 @@ def generate_test_description():
         launch_arguments={
             'overrides': 'none', 'map': map_yaml, 'map_loc': map_yaml,
             'lidar': '2d', 'use_system_monitor': 'false',
+            'use_sim_time': str(GAZEBO).lower(),
             # 角度フィルタは実機後方のコネクタを消すためのもの。偽ロボットには無い。
             # nix の laser_filters はプラグインを読めないので、有効にすると /scan が出ない
             # (README の既知の問題)。
@@ -103,9 +118,19 @@ def generate_test_description():
         package='twist_mux', executable='twist_mux', name='twist_mux', output='screen',
         parameters=[os.path.join(
             get_package_share_directory('daifuku_config'), 'robot', 'robot', 'twist_mux.yaml',
-        )],
+        ), {'use_sim_time': GAZEBO}],
         remappings=[('cmd_vel_out', 'cmd_vel_mux')],
     )
+    robot = gazebo_nodes(workdir) if GAZEBO else fake_robot_nodes(map_yaml)
+    return LaunchDescription([
+        *robot,
+        twist_mux,
+        navigation,
+        launch_testing.actions.ReadyToTest(),
+    ])
+
+
+def fake_robot_nodes(map_yaml: str) -> list[Node | ExecuteProcess]:
     # 実機と同じ設定のゲームパッド操作。/joy はテストが出す。LED の出し先は無い。
     teleop = Node(
         package='daifuku_robot', executable='joy_teleop.py', name='joy_teleop', output='screen',
@@ -120,13 +145,22 @@ def generate_test_description():
              '-p', f'cmd_vel_timeout:={driver_cmd_vel_timeout()}'],
         name='e2e_fake_robot', output='screen',
     )
-    return LaunchDescription([
-        robot,
-        twist_mux,
-        teleop,
-        navigation,
-        launch_testing.actions.ReadyToTest(),
-    ])
+    return [robot, teleop]
+
+
+def gazebo_nodes(workdir: Path) -> list[Node | ExecuteProcess]:
+    urdf = workdir / 'robot/raspicat_description/urdf/raspicat_plain.urdf'
+    return [
+        Node(
+            package='robot_state_publisher', executable='robot_state_publisher',
+            parameters=[{'robot_description': urdf.read_text(), 'use_sim_time': True}],
+        ),
+        ExecuteProcess(
+            cmd=[sys.executable, str(HERE / 'gazebo_bridge.py'), '--ros-args',
+                 '-p', f'x:={START[0]}', '-p', f'y:={START[1]}', '-p', f'yaw:={START[2]}'],
+            name='e2e_gazebo_bridge', output='screen',
+        ),
+    ]
 
 
 def driver_cmd_vel_timeout() -> float:
@@ -174,7 +208,9 @@ class TestNavigationEndToEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         rclpy.init()
-        cls.node = rclpy.create_node('e2e_probe')
+        cls.node = rclpy.create_node(
+            'e2e_probe', parameter_overrides=[Parameter('use_sim_time', value=GAZEBO)],
+        )
         cls.truth: Odometry | None = None
         cls.grid: Grid = read_map(MAP_YAML)
         # 機体の外形が壁に掛かった最初の真値の姿勢。偽ロボットには衝突判定が無い。
@@ -242,6 +278,15 @@ class TestNavigationEndToEnd(unittest.TestCase):
             rclpy.spin_once(self.node, timeout_sec=0.1)
             if condition():
                 return
+        if GAZEBO and self.truth is not None:
+            pose = self.truth.pose.pose
+            truth = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
+            self.fail(
+                f'{what} did not happen within {timeout:.0f} s: '
+                f'truth={truth}, estimate={self.estimated_pose()}, '
+                f'speed={self.truth_speed():.4f}, distance={self.path_length:.2f}, '
+                f'collision={self.collision}',
+            )
         self.fail(f'{what} did not happen within {timeout:.0f} s')
 
     def wait_future(self, future, timeout: float, what: str):
@@ -301,11 +346,20 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assertIsNone(self.collision, 'robot footprint overlapped a wall at (x, y, yaw)')
 
     def assert_stays_stopped(self, what: str) -> None:
-        self.spin_until(lambda: self.truth_speed() < STOPPED_SPEED, 3, f'stop {what}')
+        self.spin_until(self.truth_stopped, 3, f'stop {what}')
         stopped_at = time.monotonic()
         while time.monotonic() - stopped_at < HOLD_STOPPED_S:
             rclpy.spin_once(self.node, timeout_sec=0.1)
-            self.assertLess(self.truth_speed(), STOPPED_SPEED, f'robot moved again {what}')
+            self.assertTrue(
+                self.truth_stopped(), f'robot moved again {what}: {self.truth_speed()}',
+            )
+
+    def truth_stopped(self) -> bool:
+        if GAZEBO:
+            twist = self.truth.twist.twist
+            return (math.hypot(twist.linear.x, twist.linear.y) < GAZEBO_STILL_LINEAR
+                    and abs(twist.angular.z) < GAZEBO_STILL_ANGULAR)
+        return self.truth_speed() < STOPPED_SPEED
 
     def truth_speed(self) -> float:
         twist = self.truth.twist.twist
@@ -360,7 +414,15 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assertGreater(len(self.maps[-1].data), 0)
         self.assertTrue(self.navigate.wait_for_server(timeout_sec=60), 'navigate_to_pose')
         self.assertTrue(self.waypoints.wait_for_server(timeout_sec=10), 'follow_waypoints')
-        self.spin_until(lambda: self.truth is not None, 10, 'ground truth from fake robot')
+        self.spin_until(lambda: self.truth is not None, 180 if GAZEBO else 10, 'ground truth')
+        if GAZEBO:
+            # usim は電源を入れるまで速度指令を車輪へ渡さない。
+            motor = self.node.create_client(SetBool, 'motor_power')
+            self.assertTrue(motor.wait_for_service(timeout_sec=10), 'Gazebo motor power service')
+            result = self.wait_future(
+                motor.call_async(SetBool.Request(data=True)), 10, 'Gazebo motor power',
+            )
+            self.assertTrue(result.success, result.message)
 
     def test_02_localization_converges_from_initial_pose(self):
         # Given: 運用と同じく RViz 相当の初期姿勢を与える。
@@ -379,21 +441,24 @@ class TestNavigationEndToEnd(unittest.TestCase):
         # Then: 推定 map→base_footprint が真値に一致する。
         self.spin_until(self.localized, 30, 'localization convergence')
 
-    def test_03_reaches_goal_around_partition(self):
-        # When: 仕切りの向こうへ単発ゴールを送る。
+    def test_03_reaches_goal(self):
+        # 偽ロボットでは仕切りの向こうへ、Gazebo では開けた区間へゴールを送る。
+        target = GAZEBO_GOAL if GAZEBO else GOAL
+        max_distance = GAZEBO_MAX_GOAL_PATH_M if GAZEBO else MAX_GOAL_PATH_M
         deadline = time.monotonic() + MAX_GOAL_TIME_S
-        handle = self.start_driving(GOAL)
+        handle = self.start_driving(target)
 
         # Then: 真値でゴールに着き、遠回りしていない。
-        self.assert_arrives(handle, GOAL, deadline - time.monotonic())
+        self.assert_arrives(handle, target, deadline - time.monotonic())
         self.assertLess(
-            self.path_length, MAX_GOAL_PATH_M, f'travelled {self.path_length:.1f} m to the goal',
+            self.path_length, max_distance, f'travelled {self.path_length:.1f} m to the goal',
         )
 
     def test_04_cancel_stops_robot(self):
         # Given: 走行中。
+        target = GAZEBO_CANCEL_GOAL if GAZEBO else CANCEL_GOAL
         handle = self.wait_future(
-            self.navigate.send_goal_async(self.goal(*CANCEL_GOAL)), 30, 'goal acceptance',
+            self.navigate.send_goal_async(self.goal(*target)), 30, 'goal acceptance',
         )
         self.assertTrue(handle.accepted)
         self.spin_until(lambda: self.truth_speed() > 0.05, 60, 'robot starts moving')
@@ -416,6 +481,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
     # ここから故障注入。走行中に故障を入れ、機体が止まるかゴールに着くかを真値で見る。
     # ゴールは仕切りのこちらと向こうを交互に使い、毎回回り込ませる。
 
+    @FAKE_ONLY
     def test_05_scan_dropout_stops_then_recovers(self):
         handle = self.start_driving(CANCEL_GOAL)
         self.inject(fault_scan_drop=True)
@@ -424,6 +490,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.resume()
         self.assert_arrives(handle, CANCEL_GOAL)
 
+    @FAKE_ONLY
     def test_06_stale_scans_stop_robot(self):
         handle = self.start_driving(GOAL)
         self.inject(fault_scan_age=1.0)
@@ -431,6 +498,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.resume()
         self.assert_arrives(handle, GOAL)
 
+    @FAKE_ONLY
     def test_07_slightly_late_scans_reach_goal(self):
         # emcl2 は古い取得時刻にも最新の odom を使うため、短い配信遅延の範囲で試す。
         type(self).max_scan_age = 0.0
@@ -438,6 +506,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assert_arrives(self.start_driving(CANCEL_GOAL), CANCEL_GOAL)
         self.assertGreaterEqual(self.max_scan_age, 0.04, 'expected delayed scan deliveries')
 
+    @FAKE_ONLY
     def test_08_odometry_dropout_stops_then_recovers(self):
         handle = self.start_driving(GOAL)
         self.inject(fault_odom_drop=True)
@@ -445,14 +514,17 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.resume()
         self.assert_arrives(handle, GOAL)
 
+    @FAKE_ONLY
     def test_09_slow_motor_response_reaches_goal(self):
         self.inject(fault_cmd_delay=0.2)
         self.assert_arrives(self.start_driving(CANCEL_GOAL), CANCEL_GOAL)
 
+    @FAKE_ONLY
     def test_10_odometry_scale_error_reaches_goal(self):
         self.inject(fault_odom_scale=1.1)
         self.assert_arrives(self.start_driving(GOAL), GOAL)
 
+    @FAKE_ONLY
     def test_11_planner_hang_stops_robot(self):
         handle = self.start_driving(CANCEL_GOAL)
         self.pause('vi_planner')
@@ -460,10 +532,12 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.resume()
         self.assert_arrives(handle, CANCEL_GOAL)
 
+    @FAKE_ONLY
     def test_12_dropped_scans_reach_goal(self):
         self.inject(fault_scan_drop_ratio=0.3)
         self.assert_arrives(self.start_driving(GOAL), GOAL)
 
+    @FAKE_ONLY
     def test_13_smoother_hang_stops_robot(self):
         handle = self.start_driving(CANCEL_GOAL)
         self.pause('velocity_smoother')
@@ -471,6 +545,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.resume()
         self.assert_arrives(handle, CANCEL_GOAL)
 
+    @FAKE_ONLY
     def test_14_kidnapped_robot_relocalizes(self):
         # オドメトリには出さずに真値だけをずらし、現在の設定で膨張リセットが起きるか見る。
         config = Path(get_package_share_directory('daifuku_config')) / 'localization/emcl2.yaml'
@@ -490,6 +565,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assert_stays_stopped('after expansion reset')
         self.assert_arrives(self.start_driving(GOAL), GOAL)
 
+    @FAKE_ONLY
     def test_15_pose_jump_into_obstacle_recovers(self):
         # 柱の手前に止め、推定だけを柱の中へ飛ばしてからゴールを送る。
         self.assert_arrives(self.start_driving(PILLAR_STAGE), PILLAR_STAGE)
@@ -510,6 +586,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.spin_until(self.localized, 15, 'localization recovery after pose jump')
         self.assert_arrives(handle, CANCEL_GOAL)
 
+    @FAKE_ONLY
     def test_16_teleop_works_without_lidar(self):
         # Given: テレオペを始める前から LiDAR を模したスキャンを止める。
         self.inject(fault_scan_drop=True)

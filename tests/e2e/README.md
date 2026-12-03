@@ -131,6 +131,33 @@ PR では `src/**` か `tests/e2e/**` が変わったときにこのジョブが
 失敗したときは、pytest の全出力と ROS のログが artifact `e2e-logs` に残ります。
 `tests/e2e/` の Python は ROS 2 の lint（著作権表示と flake8）にも含めます。
 
+## Gazebo で実行する
+
+`gazebo.sh` は `simulator/` の usim を使い、偽ロボットを Gazebo の機体と 2D LiDAR に置き換えます。
+Gazebo は同じ地図の開けた区間で E2E-01〜04 とプロセス終了を確認します。仕切りの迂回と
+故障注入は偽ロボット版で確認します。Gazebo の到着までの走行距離は 5 m 未満とします。
+ROS 側はシミュレーション時刻を使い、指令は `twist_mux` を通します。
+Gazebo のワールド基準オドメトリを地図座標に変換し、真値として判定に使います。
+機体が壁に掛かれば失敗です。停止時の微小な揺れは、並進 0.01 m/s 未満かつ旋回 0.02 rad/s 未満まで許容します。
+
+ビルド済みの ROS ワークスペース、Docker、uv、Python 3.12 を用意します。
+固定した usim から `usim-gazebo:local` をビルドし、試験を実行します。
+
+```bash
+uv sync --project simulator --locked
+usim_root=$(uv run --project simulator --locked python -c \
+  'from daifuku_sim.vtc.assets import default_usim_root; print(default_usim_root())')
+docker build -f "$usim_root/docker/Dockerfile.gazebo" -t usim-gazebo:local "$usim_root"
+nix-shell --run 'tests/e2e/gazebo.sh --workspace ../daifuku_autonomous/install -rA'
+```
+
+画面のある環境で GUI を開くには `E2E_GAZEBO_GUI=1` を指定します。
+Gazebo は ROS 側と UDP で通信するため、偽ロボット版とは別の DDS ドメイン（既定 78）を使います。
+ROS・Gazebo のログの場所は実行時に表示します。
+
+GitHub Actions の `E2E (Gazebo)` は、毎日 03:00 JST または手動実行時だけに回します。
+PR では従来どおり偽ロボット版だけを実行します。Gazebo 版の失敗時ログは `e2e-gazebo-logs` に残ります。
+
 ## 既知の問題
 
 nix の `laser_filters` 2.0.9 は、どのプラグインも生成できません。

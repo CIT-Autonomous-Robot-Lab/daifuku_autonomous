@@ -83,8 +83,11 @@ class _DisplaySession:
             self.display.close()
 
 
-def simulator_command(config: SessionConfig) -> list[str]:
-    """Pass measured robot geometry and VTC settings to the installed usim CLI."""
+def simulator_command(config: SessionConfig, cmd_vel_topic: str = '/cmd_vel_smooth') -> list[str]:
+    """Pass measured robot geometry and VTC settings to the installed usim CLI.
+
+    The E2E drives the robot from twist_mux's output, as on the real robot.
+    """
     robot = config['robot']
     command = [sys.executable, '-B', '-m', 'usim.cli', 'simulate',
                '--backend', 'gazebo', '--stop-on-stdin']
@@ -94,7 +97,7 @@ def simulator_command(config: SessionConfig) -> list[str]:
         'world': config['world'],
         'robot-urdf': robot['urdf'],
         'robot-name': 'raspicat',
-        'cmd-vel-topic': '/cmd_vel_smooth',
+        'cmd-vel-topic': cmd_vel_topic,
         'base-link': robot['base_link'],
         'left-joint': robot['left_joint'],
         'right-joint': robot['right_joint'],
