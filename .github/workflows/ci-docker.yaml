@@ -61,11 +61,26 @@ jobs:
             daifuku-autonomous:humble python3 docker/raspberrypi/tests/check_tf_follow.py
       - name: 公開入口から偽ロボットでゴールまで走らせる (E2E)
         run: |
+          mkdir -p "$RUNNER_TEMP/e2e"
+          status=0
           docker run --rm --network none \
             --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp -e ROS_HOME=/tmp/ros -e ROS_LOG_DIR=/tmp/ros/log \
-            -v "$GITHUB_WORKSPACE:/opt/ros_ws:ro" \
-            daifuku-autonomous:humble tests/e2e/run.sh
+            -e HOME=/tmp -e ROS_HOME=/tmp/ros -e ROS_LOG_DIR=/e2e/ros_log \
+            -v "$GITHUB_WORKSPACE:/opt/ros_ws:ro" -v "$RUNNER_TEMP/e2e:/e2e" \
+            daifuku-autonomous:humble tests/e2e/run.sh -rA \
+            > "$RUNNER_TEMP/e2e/pytest.log" 2>&1 || status=$?
+          # 項目ごとの結果だけを出す。全出力と ROS ログは失敗時の artifact に残す。
+          { echo '```'; grep -E ' \.\.\. (ok|FAIL|ERROR|skipped.*)$' "$RUNNER_TEMP/e2e/pytest.log" || true; echo '```'; } \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then tail -n 200 "$RUNNER_TEMP/e2e/pytest.log"; fi
+          exit "$status"
+      - name: E2E の全出力と ROS ログを残す
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: e2e-logs
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
 
   vulkan-build:
     if: inputs.vulkan

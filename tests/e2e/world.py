@@ -22,6 +22,9 @@ RESOLUTION = 0.05
 ORIGIN = (-1.0, -1.0)
 SIZE_M = (12.0, 7.0)
 START = (0.5, 0.5, 0.0)
+# 機体の外形 (x_min, x_max, y_min, y_max) [m]。base_footprint 基準で x が前方。
+# raspicat の URDF の衝突形状 (ボディ・駆動輪・後ろのキャスター車輪) を囲む長方形。
+FOOTPRINT = (-0.33, 0.175, -0.153, 0.153)
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,19 @@ def read_map(yaml_path: Path) -> Grid:
     pixels = pixels.reshape(height, width)[::-1]
     occupied = (255 - pixels) / 255.0 > float(fields['occupied_thresh'])
     return Grid(occupied=occupied, resolution=resolution, origin=(origin[0], origin[1]))
+
+
+def footprint_hits(grid: Grid, x: float, y: float, yaw: float) -> bool:
+    """機体の外形が占有セルか地図の外に掛かっていれば True."""
+    x0, x1, y0, y1 = FOOTPRINT
+    step = grid.resolution * 0.5
+    u, v = np.meshgrid(np.arange(x0, x1 + step, step), np.arange(y0, y1 + step, step))
+    c, s = np.cos(yaw), np.sin(yaw)
+    i = np.floor((x + c * u - s * v - grid.origin[0]) / grid.resolution).astype(int)
+    j = np.floor((y + s * u + c * v - grid.origin[1]) / grid.resolution).astype(int)
+    height, width = grid.occupied.shape
+    inside = (i >= 0) & (i < width) & (j >= 0) & (j < height)
+    return not inside.all() or bool(grid.occupied[j, i].any())
 
 
 def raycast(grid: Grid, x: float, y: float, angles: np.ndarray, max_range: float) -> np.ndarray:
