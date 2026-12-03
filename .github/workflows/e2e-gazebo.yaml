@@ -1,0 +1,80 @@
+name: E2E (Gazebo)
+
+# 偽ロボットの代わりに Gazebo (usim) で E2E を走らせる。Gazebo イメージの構築と起動が重いので、
+# PR では回さず、夜間の定期実行と手動実行だけで回す。PR の E2E は ci-docker.yaml の偽ロボット版。
+on:
+  schedule:
+    - cron: '0 18 * * *'  # 毎日 03:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  gazebo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      # Docker の CI のキャッシュを読むだけにし、書き戻して PR 側のキャッシュを追い出さない。
+      - name: 実機用 Docker イメージをビルドする
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/raspberrypi/Dockerfile
+          load: true
+          tags: daifuku-autonomous:humble
+          cache-from: type=gha,scope=raspberrypi
+      - uses: actions/cache@v5.0.3
+        with:
+          path: |
+            build/.cargo/registry
+            build/.cargo/git
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/**/Cargo.lock', 'daifuku_autonomous.repos') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: 実機と同じ入口でワークスペース全体をビルドする
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e ROS_HOME=/tmp/ros -e ROS_LOG_DIR=/tmp/ros/log \
+            -e ROS_DOMAIN_ID=77 -e ROS_LOCALHOST_ONLY=1 \
+            -e BUILD_JOBS=2 -e MAKEFLAGS=-j2 -e CARGO_BUILD_JOBS=2 \
+            -v "$GITHUB_WORKSPACE:/opt/ros_ws" \
+            daifuku-autonomous:humble build-workspace
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+          working-directory: simulator
+          enable-cache: true
+      - name: 固定した usim の Gazebo イメージをビルドする
+        run: |
+          uv sync --project simulator --locked
+          usim_root=$(uv run --project simulator --locked python -c \
+            'from daifuku_sim.vtc.assets import default_usim_root; print(default_usim_root())')
+          docker build -f "$usim_root/docker/Dockerfile.gazebo" -t usim-gazebo:local "$usim_root"
+      - name: Gazebo で公開入口からゴールまで走らせる (E2E)
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e"
+          status=0
+          E2E_ROS_IMAGE=daifuku-autonomous:humble E2E_WORK="$RUNNER_TEMP/e2e" \
+            tests/e2e/gazebo.sh -rA > "$RUNNER_TEMP/e2e/pytest.log" 2>&1 || status=$?
+          # 項目ごとの結果だけを出す。全出力と ROS・Gazebo のログは失敗時の artifact に残す。
+          { echo '```'; grep -E ' \.\.\. (ok|FAIL|ERROR|skipped.*)$' "$RUNNER_TEMP/e2e/pytest.log" || true; echo '```'; } \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then tail -n 200 "$RUNNER_TEMP/e2e/pytest.log"; fi
+          exit "$status"
+      - name: E2E の全出力と ROS・Gazebo のログを残す
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: e2e-gazebo-logs
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore

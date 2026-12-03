@@ -20,7 +20,8 @@ fi
 # shellcheck disable=SC1091
 source "$workspace/setup.bash"
 set -u
-export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1
+# gazebo.sh は Gazebo と話すために ROS_LOCALHOST_ONLY=0 で呼ぶ。
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-77} ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
 export ROS_LOG_DIR="${ROS_LOG_DIR:-$(mktemp -d -t daifuku_e2e_log.XXXXXX)}"
 echo "workspace: $workspace"
 echo "ROS logs:  $ROS_LOG_DIR"
