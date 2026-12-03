@@ -26,7 +26,7 @@ from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import ExecuteProcess, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 import launch_testing
 import launch_testing.actions
@@ -58,9 +58,9 @@ LOCALIZATION_TOLERANCE_RAD = math.radians(10.0)
 STOPPED_SPEED = 1e-3
 # 仕切り壁を回り込んだ先。START から直進では届かない。
 GOAL = (8.5, 1.5)
-# START から GOAL へ仕切りの上端を回る最短経路は約 10 m。遅い復帰や迂回を捕まえる上限。
-# 所要時間は CPU 負荷で大きく変わるので、上限は真値の走行距離で引く。
+# START から GOAL へ仕切りの上端を回る最短経路は約 10 m。
 MAX_GOAL_PATH_M = 15.0
+MAX_GOAL_TIME_S = 120.0
 # 取り消しの試験で走らせる先。ゴール到達後の位置から仕切りの向こうへ戻る。
 CANCEL_GOAL = (1.0, 2.5)
 # GOAL の近くの柱 (x 9.0〜9.6, y 3.2〜3.6) の手前と、その中心。推定だけを柱の中へ飛ばす。
@@ -121,8 +121,6 @@ def generate_test_description():
         name='e2e_fake_robot', output='screen',
     )
     return LaunchDescription([
-        SetEnvironmentVariable('ROS_DOMAIN_ID', '77'),
-        SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
         robot,
         twist_mux,
         teleop,
@@ -285,9 +283,9 @@ class TestNavigationEndToEnd(unittest.TestCase):
     def assert_stops(self, what: str) -> None:
         self.spin_until(lambda: self.truth_speed() < STOPPED_SPEED, MAX_STOP_S, f'stop {what}')
 
-    def assert_arrives(self, handle, target: tuple[float, float]) -> None:
+    def assert_arrives(self, handle, target: tuple[float, float], timeout: float = 240) -> None:
         """推定ではなく真値でゴールに着き、壁に触れず、その場で止まり続ける."""
-        result = self.wait_future(handle.get_result_async(), 240, 'navigation result')
+        result = self.wait_future(handle.get_result_async(), timeout, 'navigation result')
         self.assertEqual(result.status, GoalStatus.STATUS_SUCCEEDED)
         position = self.truth.pose.pose.position
         distance = math.hypot(position.x - target[0], position.y - target[1])
@@ -383,10 +381,11 @@ class TestNavigationEndToEnd(unittest.TestCase):
 
     def test_03_reaches_goal_around_partition(self):
         # When: 仕切りの向こうへ単発ゴールを送る。
+        deadline = time.monotonic() + MAX_GOAL_TIME_S
         handle = self.start_driving(GOAL)
 
         # Then: 真値でゴールに着き、遠回りしていない。
-        self.assert_arrives(handle, GOAL)
+        self.assert_arrives(handle, GOAL, deadline - time.monotonic())
         self.assertLess(
             self.path_length, MAX_GOAL_PATH_M, f'travelled {self.path_length:.1f} m to the goal',
         )
