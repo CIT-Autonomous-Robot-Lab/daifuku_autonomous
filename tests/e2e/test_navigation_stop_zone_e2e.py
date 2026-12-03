@@ -65,6 +65,7 @@ class TestStopZone(suite.NavigationProbe):
         handle = self.start_driving(TARGET)
         result = handle.get_result_async()
         self.spin_until(lambda: bool(stops), 60, 'stop-zone standstill notification')
+
         def assert_inside_zone(truth: Odometry) -> None:
             x = truth.pose.pose.position.x
             self.assertTrue(ZONE_X[0] <= x < ZONE_X[1], f'true center x={x:.3f} outside zone')
