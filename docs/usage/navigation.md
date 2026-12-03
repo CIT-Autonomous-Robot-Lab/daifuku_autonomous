@@ -208,6 +208,8 @@ ros2 launch daifuku_bringup navigation.19f.launch.py \
 EMCL3D は Mid-360 の点群を使います。2D LiDAR だけで走る場合は、先に
 [機体側の IMU 融合を無効にして 2D LiDAR を選び](../setup/docker.md#本体ドライバを選ぶ)、
 navigation に `lidar:=2d localization:=emcl2` を指定してください。
+つくば2025の専用スキャン構成はこの手順の対象外です。2D LiDAR の `/scan_raw` だけでは、
+自己位置推定側が待つ `/scan_loc_raw` が配信されません。
 RViz を同じ端末から開く場合は `use_rviz:=true` を渡します。
 
 軽量Docker環境:

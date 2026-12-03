@@ -134,7 +134,8 @@ docker compose up -d    # 環境変数は起動時に読まれるのでコンテ
 
 `LIDAR`（既定は `mid360`）は、機体のドライバと自律移動・地図作成のスキャン生成に使います。
 2D の URG を使う場合は、`.env` で Mid-360 の IMU 融合も無効にしてください。
-別の PC で launch する場合や、つくば2025で 2D LiDAR を使う場合は、launch にも `lidar:=2d` を明示します。
+別の PC で launch する場合は、そちらにも `lidar:=2d` を明示します。
+つくば2025の専用スキャン構成は、この 2D LiDAR 手順の対象外です。
 
 ```dotenv
 LIDAR=2d
@@ -203,12 +204,24 @@ bash tools/control.sh teleop keyboard
 実行時に使う外部ソースはホスト側の`src/`です。`workspace-build`はネットワークに
 繋がっていれば`daifuku_autonomous.repos`に従って`vcs import`します。オフラインや
 import失敗時は既存のチェックアウトを使い、足りないリポジトリがあれば名前を出して止まります。
-最初の取り込みにはネットワークが必要です。タグ・コミットの変更は次の`up`で反映されますが、
-ブランチ名はローカルのcheckoutだけなので、上流へ進めるには明示的な更新が必要です。
+最初の取り込みにはネットワークが必要です。
+
+### 固定版にそろえる
+
+`daifuku_autonomous.repos` がタグやコミットを指定している依存は、上流の `main` ではなく、
+その固定版を使います。ネットワークに接続し、リポジトリのルートで取り込み直してください。
+外部ソースに未コミットの編集がある場合は、先に変更内容を確認します。
 
 ```bash
-git -C src/value_iteration3 fetch origin && git -C src/value_iteration3 merge --ff-only origin/main
+vcs import . < daifuku_autonomous.repos
+git -C src/value_iteration3 rev-parse HEAD
 ```
+
+`value_iteration3` の表示が `daifuku_autonomous.repos` の `version` と一致してから
+`docker compose up -d` で差分ビルドします。ほかの固定依存も同様に取得結果を確認できます。
+ブランチ名で管理する依存は、`vcs import` だけでは既存のチェックアウトが上流の先端に進みません。
+
+### Pi の再起動
 
 `ros2`と`raspicat`は`restart: unless-stopped`でPiの再起動後も戻りますが、
 そのとき `workspace-build` は走らず、ホストの `install/` にある前回の成果物を使います。

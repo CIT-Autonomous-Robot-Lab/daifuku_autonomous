@@ -319,13 +319,9 @@ vi_planner: ready (solver=..., actions=compute_path_to_pose + follow_path
             + navigate_to_pose + follow_waypoints (standalone: no Nav2 nodes), 10Hz)
 ```
 
-このログに `navigate_to_pose` と `follow_waypoints` がなければ、実機の `src/value_iteration3` が
-`daifuku_autonomous.repos` の固定コミットと一致するか確認します。上流の最新コミットへ直接進めるのではなく、
-[外部ソースの取得手順](../setup/docker.md#外部ソースと再起動)に従って依存をそろえ、リポジトリルートで再ビルドします。
-
-```bash
-docker compose up -d
-```
+このログに `navigate_to_pose` と `follow_waypoints` がなければ、
+[固定版にそろえる手順](../setup/docker.md#固定版にそろえる)に従って、実機の `src/value_iteration3` を
+`daifuku_autonomous.repos` の固定コミットと照合し、再ビルドしてください。
 
 ### 古いWaypointパネルから巡回できない
 
