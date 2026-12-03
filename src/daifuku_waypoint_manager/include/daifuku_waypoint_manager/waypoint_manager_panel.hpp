@@ -28,6 +28,7 @@
 #include <nav_msgs/msg/path.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rviz_common/panel.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/empty.hpp>
 #include <std_msgs/msg/int32.hpp>
 #include <std_msgs/msg/int32_multi_array.hpp>
@@ -112,6 +113,7 @@ private:
   // waypoint_runner の /waypoint/next。次に送る区間の先頭で、0 より大きいあいだは
   // 停止点で止まっている (Resume が押せる)。-1 は走行中。
   int robot_next_{0};
+  bool robot_ready_{false};
   rclcpp::Node::SharedPtr node_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_publisher_;
   rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr path_publisher_;
@@ -123,6 +125,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr cancel_publisher_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_subscription_;
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr next_subscription_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_subscription_;
   // 取り消しは action クライアントではなくキャンセルサービスへ直接出す。
   // 理由は 2 つ: 空の goal_info が
   // 「そのサーバの全ゴール」を意味するのでパネルが送っていないゴールも止められる

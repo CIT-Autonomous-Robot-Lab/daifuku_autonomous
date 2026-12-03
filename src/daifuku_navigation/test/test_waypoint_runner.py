@@ -28,7 +28,7 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.task import Future
-from std_msgs.msg import Empty, Int32, Int32MultiArray, String
+from std_msgs.msg import Bool, Empty, Int32, Int32MultiArray, String
 
 SOURCE = Path(__file__).resolve().parents[1] / 'src' / 'waypoint_runner.py'
 SPEC = importlib.util.spec_from_file_location('waypoint_runner', SOURCE)
@@ -62,6 +62,7 @@ class Harness(Node):
         self.missed_index: int | None = None
         self.status = ''
         self.next = None
+        self.ready: bool | None = None
         self.server: ActionServer | None = None
         if start_server:
             self.start_server()
@@ -71,6 +72,7 @@ class Harness(Node):
         self.resume_pub = self.create_publisher(Empty, 'waypoint/resume', 10)
         self.create_subscription(String, 'waypoint/status', self._on_status, LATCHED)
         self.create_subscription(Int32, 'waypoint/next', self._on_next, LATCHED)
+        self.create_subscription(Bool, 'waypoint/ready', self._on_ready, LATCHED)
 
     def start_server(self):
         self.server = ActionServer(
@@ -106,6 +108,9 @@ class Harness(Node):
 
     def _on_next(self, msg):
         self.next = msg.data
+
+    def _on_ready(self, msg: Bool) -> None:
+        self.ready = msg.data
 
 
 @pytest.fixture
@@ -145,37 +150,23 @@ def system(request):
 
 
 @pytest.mark.parametrize('system', [False], indirect=True)
-def test_start_is_not_lost_if_server_is_discovered_after_request(system):
+def test_notifies_runner_readiness_without_dispatching_earlier_requests(system):
     _, harness, spin_until = system
+    spin_until(lambda: harness.ready is False, 'runner not ready')
     harness.start_pub.publish(Empty())
-    spin_until(lambda: not harness.status.startswith('Route received'), 'start received')
-    harness.start_server()
-    spin_until(lambda: harness.next == 2, 'pause after late server discovery')
-    assert harness.goals == [[0.0, 1.0]]
-
-
-@pytest.mark.parametrize('system', [False], indirect=True)
-@pytest.mark.parametrize('cancel_wait', [True, False], ids=['cancel', 'timeout'])
-def test_pending_start_expires_without_dispatch_when_server_is_late(system, cancel_wait):
-    runner, harness, spin_until = system
-    cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
-    spin_until(lambda: cancel.get_subscription_count() > 0, 'runner cancellation subscription')
-    harness.start_pub.publish(Empty())
-    spin_until(lambda: not harness.status.startswith('Route received'), 'start received')
-    if cancel_wait:
-        cancel.publish(Empty())
-        spin_until(lambda: harness.status.startswith('Canceled tour'), 'pending start canceled')
-    else:
-        spin_until(lambda: harness.status.endswith('server is unavailable'),
-                   'pending start timed out')
+    spin_until(lambda: harness.status.endswith('server is unavailable'), 'early start rejected')
 
     harness.start_server()
-    spin_until(runner._client.server_is_ready, 'late action server')
+    spin_until(lambda: harness.ready is True, 'runner discovers action server')
     received_until = time.monotonic() + 0.5
     spin_until(lambda: bool(harness.goals) or time.monotonic() >= received_until,
                'observation after canceled start')
     assert harness.goals == []
     stopped_at_first_stop(harness, spin_until)
+    assert harness.server is not None
+    harness.server.destroy()
+    harness.server = None
+    spin_until(lambda: harness.ready is False, 'runner notices server loss')
 
 
 def stopped_at_first_stop(harness, spin_until):

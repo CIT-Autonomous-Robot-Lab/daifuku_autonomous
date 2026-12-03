@@ -18,8 +18,6 @@ RViz のウェイポイントパネルは順路と停止点を latch で渡し�
 (waypoint/resume) で停止点から再開できる。
 """
 
-import time
-
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import FollowWaypoints
 from nav_msgs.msg import Path
@@ -29,13 +27,12 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Empty, Int32, Int32MultiArray, String
+from std_msgs.msg import Bool, Empty, Int32, Int32MultiArray, String
 
 # 遅れて繋いだ購読者 (つなぎ直した RViz) にも今の状態を見せる。
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 # waypoint/next の値。走行中は次に送る点が決まっていない。
 FOLLOWING = -1
-SERVER_DISCOVERY_TIMEOUT_S = 2.0
 
 
 def route_key(path: Path) -> tuple:
@@ -63,19 +60,26 @@ class WaypointRunner(Node):
         self._cancel_requested = False
         self._feedback_index: int | None = None
         self._client = ActionClient(self, FollowWaypoints, 'follow_waypoints')
-        self._discovery_deadline: float | None = None
-        self._discovery_timer = self.create_timer(
-            0.1, self._wait_for_server, clock=Clock(clock_type=ClockType.STEADY_TIME),
-        )
-        self._discovery_timer.cancel()
         self._status_pub = self.create_publisher(String, 'waypoint/status', LATCHED)
         self._next_pub = self.create_publisher(Int32, 'waypoint/next', LATCHED)
+        self._ready_pub = self.create_publisher(Bool, 'waypoint/ready', LATCHED)
+        self._ready: bool | None = None
+        self.create_timer(
+            0.1, self._publish_readiness, clock=Clock(clock_type=ClockType.STEADY_TIME),
+        )
         self.create_subscription(Path, 'waypoint/route', self._on_route, LATCHED)
         self.create_subscription(Int32MultiArray, 'waypoint/stops', self._on_stops, LATCHED)
         self.create_subscription(Empty, 'waypoint/start', self._on_start, 10)
         self.create_subscription(Empty, 'waypoint/resume', self._on_resume, 10)
         self.create_subscription(Empty, 'waypoint/cancel', self._on_cancel, 10)
         self._report('Waiting for a route')
+        self._publish_readiness()
+
+    def _publish_readiness(self) -> None:
+        ready = self._client.server_is_ready()
+        if ready != self._ready:
+            self._ready = ready
+            self._ready_pub.publish(Bool(data=ready))
 
     def _report(self, status: str) -> None:
         self.get_logger().info(status)
@@ -87,7 +91,6 @@ class WaypointRunner(Node):
         # RViz の PC をつなぎ直すと同じ latch がもう一度届く。それで再開位置を捨てない。
         if key == self._route_key:
             return
-        self._clear_server_wait()
         self._route = list(msg.poses)
         self._route_key = key
         self._next = 0
@@ -101,8 +104,6 @@ class WaypointRunner(Node):
         if self._following:
             self._report('Already following - start ignored')
             return
-        if self._discovery_deadline is not None:
-            return
         self._next = 0
         self._send_segment()
 
@@ -110,19 +111,13 @@ class WaypointRunner(Node):
         if self._following:
             self._report('Already following - resume ignored')
             return
-        if self._discovery_deadline is not None:
-            return
         if self._next == 0 or self._next >= len(self._route):
             self._report('Not paused at a stop waypoint - resume ignored')
             return
         self._send_segment()
 
     def _on_cancel(self, _msg: Empty) -> None:
-        if self._discovery_deadline is not None:
-            self._clear_server_wait()
-            self._next = 0
-            self._report('Canceled tour before sending waypoints')
-        elif self._following:
+        if self._following:
             # action の成否に関わらず、取消時点で再開待ちを解除する。
             if not self._cancel_requested:
                 self._cancel_requested = True
@@ -137,28 +132,9 @@ class WaypointRunner(Node):
             self._report('Error: no route received')
             return
         if not self._client.server_is_ready():
-            self._discovery_deadline = time.monotonic() + SERVER_DISCOVERY_TIMEOUT_S
-            self._discovery_timer.reset()
-            self._report('Waiting for follow_waypoints action server')
-            return
-        self._dispatch_segment()
-
-    def _clear_server_wait(self) -> None:
-        self._discovery_deadline = None
-        self._discovery_timer.cancel()
-
-    def _wait_for_server(self) -> None:
-        deadline = self._discovery_deadline
-        if deadline is None:
-            return
-        if time.monotonic() >= deadline:
-            self._clear_server_wait()
+            self._publish_readiness()
             self._report('Error: follow_waypoints action server is unavailable')
-        elif self._client.server_is_ready():
-            self._clear_server_wait()
-            self._dispatch_segment()
-
-    def _dispatch_segment(self) -> None:
+            return
         # 停止点で区切る。vi_planner 側には停止点の概念を持たせていない。
         end = self._next
         while end + 1 < len(self._route) and end not in self._stops:
