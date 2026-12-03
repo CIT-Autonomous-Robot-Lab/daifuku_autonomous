@@ -29,7 +29,7 @@ navigation / mappingが include します。
 `LIDAR`から読み込むので、変更する値を`.env`に1行書けば揃います。
 値が食い違うとエラーも警告も出ないまま`/scan`が空になります。
 
-Mid-360では、仰角フィルタ内で後方の直方体に入る点群を除去します。
+Mid-360では仰角フィルタ内で後方の直方体に入る点群を除去します。
 LiDAR原点で前が+x、左が+y、上が+zとして、境界を含む次の範囲を消します。
 
 - x: -0.45〜0.00 m（LiDAR位置から後方45 cm）
@@ -45,7 +45,7 @@ LiDAR原点で前が+x、左が+y、上が+zとして、境界を含む次の範
 後段の`scan_filter_enabled`はMid-360では既定で無効です。
 2D LiDARでは既定で有効にし、`src/daifuku_config/perception/scan_filter.yaml`の
 後方80度（+140度から-140度まで、±180度をまたぐ範囲）の除去を使います。
-つくば2025の専用スキャン構成は、従来の機体周囲のスキャンボックスを使います。
+つくば2025の専用スキャン構成は従来の機体周囲のスキャンボックスを使います。
 
 センサーごとのトピックの流れは次のとおりです。
 
@@ -118,9 +118,8 @@ navigation / mappingを起動し直すと反映されます。
 `min_height`〜`max_height`のままです。津田沼の高さ帯の設定は
 `src/daifuku_config/sites/tsudanuma/overrides.yaml`にあります。
 
-`range_max`の既定はセンサの測距上限に合わせた70m（反射率80%で70m、10%では40m）です。
-ただし実際に70mを使うのは`emcl2`だけで、costmapは`obstacle_max_range: 2.5`、
-SLAMは`max_laser_range: 10.0`で頭打ちになります。
+`range_max` の共通設定は 70 m です（センサーの測距上限は反射率 80% で 70 m、10% で 40 m）。
+これは 2D 投影の上限です。SLAM Toolbox が使う範囲は `max_laser_range: 10.0` までです。
 
 ## 2D LiDAR
 
@@ -130,7 +129,8 @@ SLAMは`max_laser_range: 10.0`で頭打ちになります。
 `/scan_raw`へremapされます。
 
 ```bash
-ros2 launch daifuku_bringup robot.launch.py lidar:=2d
+ros2 launch daifuku_bringup robot.launch.py driver:=original \
+  lidar:=2d use_mid360_imu:=false
 ```
 
 Ethernet接続のURGでは`urg_interface:=ethernet`を指定します。別のパラメータファイルを
@@ -173,7 +173,8 @@ Mid-360の点群のスタンプは、同期の有無で意味が変わります�
 センサーが点を取った時刻、同期していなければ`livox_ros_driver2`がパケットを受け取った
 時刻です（パケットヘッダの`timestamp_type`が1か0か）。
 
-Pi 5ではPiをgPTPマスターにして、Mid-360をPiのシステム時計に合わせます。
+Pi 5 では Pi を gPTP マスターにして、Mid-360 を Pi のシステム時計に合わせます。
+[Pi と PC の時刻同期](../usage/troubleshooting.md#raspberry-pi-と-pc-の時刻がずれる)とは別です。
 `tools/image/provision.sh`が`linuxptp`と次の2つのsystemdサービスを入れます（実体は
 `tools/image/ptp/`）。Mid-360はマスターを見つけると自動で同期するので、センサー側の
 設定はありません。下流はこのスタンプを打ち直さずに使います。
@@ -282,7 +283,7 @@ prepare_mid360_imu: gyro bias = [+0.000112, -0.000305, +0.013960] rad/s
 
 恒久的に除外角度を変える場合は`src/daifuku_config/perception/scan_filter.yaml`の
 `angle_min`と`angle_max`をラジアンで編集します。別ファイルを使う場合は、角度フィルタを
-起動する**`navigation`か`mapping`**に渡します。
+起動する `navigation` または `mapping` に渡します。
 
 ```bash
 ros2 launch daifuku_bringup navigation.19f.launch.py \

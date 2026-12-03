@@ -53,7 +53,7 @@
 \end{checklist}
 \group{1.3}{接続チェック（電源）}
 \begin{checklist}
-  \checkitem{1.3.1} バッテリーの電源コネクタの接続を確認する。
+  \checkitem{1.3.1} MDの電源コネクタの接続を確認する。
   \checkitem{1.3.2} Mid-360 の電源コネクタの接続を確認する。
 \end{checklist}
 \group{1.4}{接続チェック（LAN）}
@@ -160,9 +160,10 @@
   \checkitem{A.3} その端末で 3.5.1～3.5.3 の RViz 起動手順を行う。
 \end{checklist}
 
+\noindent\begin{minipage}[t]{0.52\linewidth}
 \phase{付録B}{操作基板の LED}
 {\setlength{\unitlength}{1mm}%
-\begin{picture}(120,55)
+\begin{picture}(90,55)
   \put(13,51){\makebox(0,0){\footnotesize 電源スイッチ側}}
   \put(0,2){\color{ink}\rule{26mm}{45mm}}
   \put(3,5){\color{rulegray}\circle*{1.6}}
@@ -175,4 +176,17 @@
   \ledrow{20}{1}{モーター電源が入っている（自前ドライバ）}
   \ledrow{11}{0}{手動モードに入っている}
 \end{picture}}\par
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\linewidth}
+\phase{付録C}{ブザーの音}
+\begin{tabular}{@{}ll@{}}
+  ピロリ↑ & 手動モードに入った \\
+  ピロリ↓ & 手動モードが切れた \\
+  ピロリピロリ↑ & モーター電源が入った \\
+  ピロリピロリ↓ & モーター電源が切れた \\
+  ブッブー（低く2回） & 長押しが効かなかった \\
+  ピッ、ピッ & 停止領域で機体が止まった
+\end{tabular}\par\vspace{1mm}
+{\footnotesize ↑は音が上がる、↓は音が下がる。}\par
+\end{minipage}
 \end{document}

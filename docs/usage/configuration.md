@@ -15,7 +15,7 @@
 |---|---|---|
 | `src/daifuku_config/site` | なし（任意） | **次に立てる場所**の名前を1語だけ持つ任意の記録。`tools/site.sh <名前>`が書き、対応する起動コマンドを表示する。公開のnavigation launchは場所が名前で固定なので、このファイルでは変わらない |
 | `src/daifuku_config/sites/<場所>/overrides.yaml` | 場所ごと | 地図・環境ごとの上書き。行き先は**パッケージ名とノード名**で決まるので、この表の`MID360_config.json`以外すべてを上書きできる |
-| `src/daifuku_config/sites/tsukuba2025/{navigation_scan,localization_scan}.yaml`、`sites/tsukuba2026/`の同名ファイル | `daifuku_perception` | つくばの計画用・推定用それぞれの`/scan`の作りかた |
+| `src/daifuku_config/sites/tsukuba2025/{navigation_scan,localization_scan}.yaml` | `daifuku_perception` | つくば2025の計画用・推定用スキャン設定。つくば2026は共通設定に場所別の `overrides.yaml` を重ねる |
 | `src/daifuku_config/navigation/nav2/*.yaml`、`src/daifuku_config/navigation/vi_planner.yaml` | `daifuku_navigation` | 地図サーバ、AMCL、速度平滑化、価値反復プランナ（起動時に1つへ合成） |
 | `src/daifuku_config/localization/emcl2.yaml` | `daifuku_localization` | EMCL2のフレーム、初期姿勢、粒子数、オドメトリモデル |
 | `src/daifuku_config/localization/emcl3d.yaml` | `daifuku_localization` | EMCL3D（`localization:=emcl3d`）のフレーム、入力点群、初期姿勢、粒子数 |
@@ -57,7 +57,7 @@ ros2 launch daifuku_bringup navigation.tsukuba2026.launch.py
 | 引数 | 既定値 | 説明 |
 |---|---|---|
 | `map` | 空（`overrides`の`site: map: navigation:`から導く） | **経路計画**に使う地図YAMLのパス。`/map`で配信し`vi_planner`が読む。**空なら重ねた`overrides`の`site: map: navigation:`。** 明示すると同じファイルを指しているかを見て、違えば起動時にエラー（別の場所の帯と`emcl2`の調整を載せたまま走るのを防ぐ）。**地図が決まらないとき（`overrides:=none`、または`site: map:`の無いoverrides）は明示が要り、既定の地図へは落とさずに止まる。** 別の場所を走らせるなら、その場所のlaunchを使う |
-| `map_loc` | 空（`overrides`の`site: map: localization:`から導く） | **自己位置推定**に使う地図YAMLのパス。`/map_loc`で配信し`emcl2`が読む。空で宣言も無ければ`map`と同じ地図に落ちる（こちらだけは落とす。1枚で走らせる従来どおりの形なので）。**2枚を別にできるのは`localization:=emcl2`のときだけ**（[自律移動](navigation.md#地図は2枚)） |
+| `map_loc` | 空（場所別では `site.map.localization` を使用） | `/map_loc` に配信する 2D 地図。EMCL2 / AMCL は推定に使い、EMCL3D では RViz での確認用。場所別設定には `navigation` と `localization` の両方を書く（[地図の使い分け](navigation.md#計画用地図と自己位置推定用地図)） |
 | `params_dir` | `src/daifuku_config/navigation/nav2` | 合成するNav2パラメータ断片のディレクトリ |
 | `params_file` | 空（`params_dir`を合成） | Nav2パラメータを1ファイルで与える。指定時も`params_dir`の断片を上書き先のノード名の検査に使う |
 | `extra_params_file` | 空（無効） | `overrides`の後に重ねる任意パスのファイル。カンマ区切りで複数可 |
@@ -131,8 +131,8 @@ navigationとmappingの公開launchは`/scan`を作る段の引数を持ちま�
 | `urdf_lidar_frame` | `lidar_link` | URDFへ渡す2D LiDARのリンク名。**`lidar_bringup`の`lidar_frame`（Mid-360の`livox_frame`）とは別物** |
 | `use_joint_state_publisher` | `True` | `joint_state_publisher`を起動するか |
 | `lidar` | `mid360`（環境変数`LIDAR`） | `mid360` / `2d`（`2d`ではraspicatのURG（`urg_node`）を起動する）。**`navigation` / `mapping` にも同じ引数があり、揃っていないとエラーも警告も出ないまま`/scan`が空になる**。既定を環境変数から取っているのはそのため |
-| `scan_filter_enabled` | `true` | **`navigation` / `mapping` 側の引数**。角度フィルタを使うか |
-| `elevation_filter` | `true` | **`navigation` / `mapping` 側の引数**（点群を`/scan`に変える段はそちらに居る）。点群を仰角で切るか（`lidar:=mid360`のときだけ効く）。既定の設定`src/daifuku_config/perception/mid360_elevation.yaml`は0〜90度＝搭載高の水平面から上で、断片の`min_height: 0.275`と同じ切り方のため既定では挙動が変わらない。狭めるのは`sites/<場所>/overrides.yaml`の側だが、**19Fと津田沼の設定では下限0度＝実質素通し**。狭めたときだけ**`pointcloud_to_laserscan`の`max_height`と組で決まる**（[LiDAR](../setup/lidar.md#仰角フィルタ勾配のある場所向け)） |
+| `scan_filter_enabled` | 2D LiDAR とつくば2025の navigation は `true`。その他の Mid-360 は `false` | `navigation` / `mapping` 側で角度フィルタを使うか |
+| `elevation_filter` | `true` | `navigation` / `mapping` 側で Mid-360 の仰角フィルタを使うか。19F・津田沼は下限 0 度です。下限を上げるときは投影側の `max_height` も確認します（[LiDAR](../setup/lidar.md#仰角フィルタ勾配のある場所向け)） |
 | `use_mid360_imu` | `true`（環境変数`USE_MID360_IMU`） | Mid-360のIMU融合を使うか。`true`ではEKFが`/wheel/odom`と`/imu/mid360`を融合して`/odom`と`odom -> base_footprint`を出し、ドライバは車輪の生値を`/wheel/odom`へ出すだけになる。**この2つは同じlaunchが立てるので片方だけ切り替わる状態は作れない。** 切り替えは`.env`の`USE_MID360_IMU`で。**`lidar:=2d`とは併用できない**（URGにIMUが無いので起動時にエラーで止まる）（[LiDARとオドメトリ](../setup/lidar.md#imuと車輪オドメトリ)） |
 | `publish_lidar_tf` | `true` | センサーTFを配信するか。配信されるのは`lidar:=mid360`のときだけ（URDFは`lidar_link`しか出さず、`livox_frame`は誰も出さない） |
 | `lidar_driver` | `true`（環境変数`LIDAR_DRIVER`） | LiDARの実機ドライバ（`mid360`: livox_ros_driver2 / `2d`: `urg_node`）を起動するか。シミュレータでは`false` |
@@ -149,24 +149,22 @@ remapされます）。切り替えの前提と確認手順は
 
 ## 自己位置推定の暫定設定
 
-EMCL2のリセット関連は、19Fの地図に合わせた**暫定値**です。地図固有の値なので
-`src/daifuku_config/localization/emcl2.yaml`ではなく`src/daifuku_config/sites/19f/overrides.yaml`にあります。
+19F の既定は EMCL3D です。以下は 19F で EMCL2 を使っていたときの暫定値で、
+現在の `sites/19f/overrides.yaml` にはありません。
 
-| パラメータ | `sites/19f/overrides.yaml` | 断片側 | EMCL2の既定 |
+| パラメータ | 19F で使った暫定値 | 共通設定 | EMCL2の既定 |
 |---|---|---|---|
 | `alpha_threshold` | `0.2` | `0.5` | `0.5` |
 | `expansion_radius_orientation` | `0.05` | `0.2` | `0.2` |
 | `sensor_reset` | `false` | `false` | `false` |
 
-`sensor_reset`は2026-08-09まで断片側だけが`true`でした（上流READMEの表が`true`と
-書いているのに、コードの`declare_parameter`は`false`。経緯は
-`src/daifuku_config/README.md`の「値の由来」）。いまは3つとも`false`なので、この行は
-overridesから消しても挙動は変わりません。
+現在の共通設定では `sensor_reset: false` です。上流 README の表では `true` ですが、
+ノードの宣言値は `false` です（[`src/daifuku_config/README.md`](../../src/daifuku_config/README.md)）。
 
 有効ビームの28%が地図上の壁を貫通しており、非貫通率（alpha）が0.0〜0.4に張り付く
 状態でした。閾値0.5のままでは膨張リセットとセンサーリセットが毎スキャン発動し、
 推定姿勢がその場で回転してしまいます。根本原因は地図と実環境の不整合にあります。
-地図を取り直したあとは、この3つを`sites/19f/overrides.yaml`から削除してください。
+同じ症状で暫定値を追加する場合は場所別設定に書き、地図を取り直したあとは削除してください。
 
 EMCL2はNav2のノードではないため、合成後の`params_file`ではなく
 `emcl2_params_file`がノードへ直接渡ります。それでも`overrides`が効くのは、

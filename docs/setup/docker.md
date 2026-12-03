@@ -132,19 +132,21 @@ docker compose up -d    # 環境変数は起動時に読まれるのでコンテ
 `true`のときはboot時にバイアスを測定するようになったため、**機体の電源投入時は静止させてください。**
 配線と注意点は[LiDARとオドメトリ](lidar.md#imuと車輪オドメトリ)を参照してください。
 
-`LIDAR`（既定`mid360`。`2d`はraspicatのURG）は`raspicat`サービスの
-`lidar:=`と、自律移動・地図作成側で`/scan`を生成する処理に渡されます。
-ドライバを起動するのは`raspicat`だけですが、`navigation` / `mapping`側も
-同じ`LIDAR`を読むので、両側を揃えてください。
+`LIDAR`（既定は `mid360`）は、機体のドライバと自律移動・地図作成のスキャン生成に使います。
+2D の URG を使う場合は、`.env` で Mid-360 の IMU 融合も無効にしてください。
+別の PC で launch する場合は、そちらにも `lidar:=2d` を明示します。
+つくば2025の専用スキャン構成は、この 2D LiDAR 手順の対象外です。
 
-```bash
-sed -i 's|^#*LIDAR=.*|LIDAR=2d|' .env
-docker compose up -d
+```dotenv
+LIDAR=2d
+USE_MID360_IMU=false
 ```
+
+編集後に `docker compose up -d` を実行します。自律移動では自己位置推定器も `localization:=emcl2` などに切り替えます。
 
 読み込む`.env`は2つあります。リポジトリルートの`.env`と`docker/raspberrypi/.env`です。
 後者は`provision.sh`が`ROS_DOMAIN_ID`と`BUILD_JOBS`を書いて生成します。
-同じキーが両方にある場合は**`docker/raspberrypi/.env`の値が優先**されます。
+同じキーが両方にある場合は `docker/raspberrypi/.env` の値が優先されます。
 `COMPOSE_FILE`だけはルート側でしか指定できません。
 
 `compose.original.yaml`のほうは`raspicat`サービスに`driver:=original`を渡し、
@@ -202,15 +204,27 @@ bash tools/control.sh teleop keyboard
 実行時に使う外部ソースはホスト側の`src/`です。`workspace-build`はネットワークに
 繋がっていれば`daifuku_autonomous.repos`に従って`vcs import`します。オフラインや
 import失敗時は既存のチェックアウトを使い、足りないリポジトリがあれば名前を出して止まります。
-最初の取り込みにはネットワークが必要です。タグ・コミットの変更は次の`up`で反映されますが、
-ブランチ名はローカルのcheckoutだけなので、上流へ進めるには明示的な更新が必要です。
+最初の取り込みにはネットワークが必要です。
+
+### 固定版にそろえる
+
+`daifuku_autonomous.repos` がタグやコミットを指定している依存は、上流の `main` ではなく、
+その固定版を使います。ネットワークに接続し、リポジトリのルートで取り込み直してください。
+外部ソースに未コミットの編集がある場合は、先に変更内容を確認します。
 
 ```bash
-git -C src/value_iteration3 fetch origin && git -C src/value_iteration3 merge --ff-only origin/main
+vcs import . < daifuku_autonomous.repos
+git -C src/value_iteration3 rev-parse HEAD
 ```
 
+`value_iteration3` の表示が `daifuku_autonomous.repos` の `version` と一致してから
+`docker compose up -d` で差分ビルドします。ほかの固定依存も同様に取得結果を確認できます。
+ブランチ名で管理する依存は、`vcs import` だけでは既存のチェックアウトが上流の先端に進みません。
+
+### Pi の再起動
+
 `ros2`と`raspicat`は`restart: unless-stopped`でPiの再起動後も戻りますが、
-そのとき`workspace-build`は走らず、ボリューム内の前回の成果物を使います。
+そのとき `workspace-build` は走らず、ホストの `install/` にある前回の成果物を使います。
 C++やRustの変更は`docker compose up -d`を人手で通してください。
 `stop`したサービスは止まったままで、`down`した場合は次に`up`が必要です。
 
@@ -220,7 +234,7 @@ C++やRustの変更は`docker compose up -d`を人手で通してください。
 docker compose exec ros2 \
   /ros_entrypoint.sh ros2 topic list
 docker compose exec ros2 \
-  /ros_entrypoint.sh ros2 topic echo /scan_raw --once
+  /ros_entrypoint.sh ros2 topic echo /livox/lidar --once --field header.stamp
 docker compose exec ros2 \
   /ros_entrypoint.sh ros2 topic echo /odom --once
 ```

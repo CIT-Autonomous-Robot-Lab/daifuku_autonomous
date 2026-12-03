@@ -34,6 +34,9 @@ NixOSでロボットLANに接続した後は、新しい `nix-shell` からRViz�
 - 両側で互換性のあるRMW実装を使用
 - VPNや複数NICがDDS探索を妨げていない
 
+実機のトピックが見えても、PC と Pi の時計がずれていると RViz で TF やスキャンを表示できないことがあります。
+復旧手順は[時刻ずれの対処](../usage/troubleshooting.md#raspberry-pi-と-pc-の時刻がずれる)を参照してください。
+
 ## Raspberry Pi本体でのDDS設定
 
 Pi本体でネイティブのROS 2ノードを動かし、同じPi上の`docker/raspberrypi/`コンテナと通信する構成
