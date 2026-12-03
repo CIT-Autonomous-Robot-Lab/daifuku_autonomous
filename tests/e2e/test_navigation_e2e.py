@@ -16,6 +16,7 @@ from collections.abc import Callable
 import math
 import os
 from pathlib import Path
+import signal
 import sys
 import tempfile
 import time
@@ -30,17 +31,21 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 import launch_testing
 import launch_testing.actions
 import launch_testing.asserts
+from launch_ros.actions import Node
 from nav2_msgs.action import FollowWaypoints, NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry
 import pytest
+from rcl_interfaces.srv import SetParameters
 import rclpy
 from rclpy.action import ActionClient
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformListener
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from fake_robot import FAULTS  # noqa: E402
 from world import footprint_hits, Grid, read_map, START, write_map  # noqa: E402
 
 # VI の goal_margin_radius (0.5 m) に 0.1 m の余裕。VI の調整に合わせて広げない。
@@ -57,6 +62,9 @@ MAX_GOAL_PATH_M = 15.0
 CANCEL_GOAL = (1.0, 2.5)
 # 止まった後、再び動き出さないことを見る時間。
 HOLD_STOPPED_S = 1.0
+# 入力の途絶やノードの停止から機体が止まるまでの上限。姿勢の鮮度上限 (emcl2 で 0.5 s) と
+# smoother の velocity_timeout (1.0 s) に減速の余裕を足した値。手元の実測は 0.7〜1.1 s。
+MAX_STOP_S = 2.0
 # generate_test_description が書いた地図。テストは同じプロセスで走る。
 MAP_YAML: Path | None = None
 
@@ -81,6 +89,14 @@ def generate_test_description():
             'scan_filter_enabled': 'false',
         }.items(),
     )
+    # 実機と同じく、自律側の /cmd_vel_smooth を twist_mux が仲裁してドライバへ渡す。
+    twist_mux = Node(
+        package='twist_mux', executable='twist_mux', name='twist_mux', output='screen',
+        parameters=[os.path.join(
+            get_package_share_directory('daifuku_config'), 'robot', 'robot', 'twist_mux.yaml',
+        )],
+        remappings=[('cmd_vel_out', 'cmd_vel_mux')],
+    )
     robot = ExecuteProcess(
         cmd=[sys.executable, str(HERE / 'fake_robot.py'), '--ros-args',
              '-p', f'map_yaml:={map_yaml}',
@@ -91,9 +107,36 @@ def generate_test_description():
         SetEnvironmentVariable('ROS_DOMAIN_ID', '77'),
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
         robot,
+        twist_mux,
         navigation,
         launch_testing.actions.ReadyToTest(),
     ])
+
+
+def descendant_pids(executable: str) -> list[int]:
+    """このテストが立てたプロセスのうち、実行ファイル名が executable のもの.
+
+    名前だけで探すと、同じホストで動く別の試験のノードまで止めてしまう。
+    """
+    parents: dict[int, tuple[int, str]] = {}
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text()
+            argv0 = (entry / 'cmdline').read_bytes().split(b'\0')[0].decode(errors='replace')
+        except OSError:
+            continue
+        parents[int(entry.name)] = (int(stat.rsplit(')', 1)[1].split()[1]), Path(argv0).name)
+
+    def ours(pid: int) -> bool:
+        while pid > 1:
+            pid = parents.get(pid, (0, ''))[0]
+            if pid == os.getpid():
+                return True
+        return False
+
+    return [pid for pid, (_, name) in parents.items() if name == executable and ours(pid)]
 
 
 def yaw_of(q) -> float:
@@ -129,6 +172,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         cls.initial_pose = cls.node.create_publisher(
             PoseWithCovarianceStamped, 'initialpose', 1,
         )
+        cls.faults = cls.node.create_client(SetParameters, 'e2e_fake_robot/set_parameters')
         cls.navigate = ActionClient(cls.node, NavigateToPose, 'navigate_to_pose')
         cls.waypoints = ActionClient(cls.node, FollowWaypoints, 'follow_waypoints')
 
@@ -159,6 +203,51 @@ class TestNavigationEndToEnd(unittest.TestCase):
     def wait_future(self, future, timeout: float, what: str):
         self.spin_until(future.done, timeout, what)
         return future.result()
+
+    def set_faults(self, **faults) -> None:
+        self.assertTrue(self.faults.wait_for_service(timeout_sec=10), 'fake robot parameters')
+        request = SetParameters.Request()
+        request.parameters = [Parameter(n, value=v).to_parameter_msg() for n, v in faults.items()]
+        response = self.wait_future(self.faults.call_async(request), 10, 'fault injection')
+        self.assertTrue(all(result.successful for result in response.results))
+
+    def inject(self, **faults) -> None:
+        """故障を入れ、テストの終わりに故障なしへ戻す."""
+        self.addCleanup(self.set_faults, **{name: FAULTS[name] for name in faults})
+        self.set_faults(**faults)
+
+    def pause(self, executable: str) -> None:
+        """ノードを止めたままにする (ハングアップ)。テストの終わりに再開させる."""
+        pids = descendant_pids(executable)
+        self.assertEqual(len(pids), 1, f'{executable} processes started by this test: {pids}')
+        os.kill(pids[0], signal.SIGSTOP)
+        self.addCleanup(os.kill, pids[0], signal.SIGCONT)
+
+    def resume(self) -> None:
+        """故障を持ち込んだ cleanup を、テストの途中で先に実行する."""
+        self.doCleanups()
+
+    def start_driving(self, target: tuple[float, float]):
+        type(self).path_length = 0.0
+        handle = self.wait_future(
+            self.navigate.send_goal_async(self.goal(*target)), 30, 'goal acceptance',
+        )
+        self.assertTrue(handle.accepted)
+        self.spin_until(lambda: self.truth_speed() > 0.05, 60, 'robot starts moving')
+        return handle
+
+    def assert_stops(self, what: str) -> None:
+        self.spin_until(lambda: self.truth_speed() < STOPPED_SPEED, MAX_STOP_S, f'stop {what}')
+
+    def assert_arrives(self, handle, target: tuple[float, float]) -> None:
+        """推定ではなく真値でゴールに着き、壁に触れず、その場で止まり続ける."""
+        result = self.wait_future(handle.get_result_async(), 240, 'navigation result')
+        self.assertEqual(result.status, GoalStatus.STATUS_SUCCEEDED)
+        position = self.truth.pose.pose.position
+        distance = math.hypot(position.x - target[0], position.y - target[1])
+        self.assertLess(distance, GOAL_TOLERANCE_M, f'arrived {distance:.2f} m from goal')
+        self.assert_no_collision()
+        self.assert_stays_stopped('after arrival')
 
     def assert_no_collision(self) -> None:
         self.assertIsNone(self.collision, 'robot footprint overlapped a wall at (x, y, yaw)')
@@ -228,23 +317,13 @@ class TestNavigationEndToEnd(unittest.TestCase):
 
     def test_03_reaches_goal_around_partition(self):
         # When: 仕切りの向こうへ単発ゴールを送る。
-        type(self).path_length = 0.0
-        handle = self.wait_future(
-            self.navigate.send_goal_async(self.goal(*GOAL)), 30, 'goal acceptance',
-        )
-        self.assertTrue(handle.accepted)
-        result = self.wait_future(handle.get_result_async(), 240, 'navigation result')
+        handle = self.start_driving(GOAL)
 
-        # Then: 推定ではなく真値でゴールに着き、壁に触れず、その場で止まり続ける。
-        self.assertEqual(result.status, GoalStatus.STATUS_SUCCEEDED)
-        position = self.truth.pose.pose.position
-        distance = math.hypot(position.x - GOAL[0], position.y - GOAL[1])
-        self.assertLess(distance, GOAL_TOLERANCE_M, f'arrived {distance:.2f} m from goal')
+        # Then: 真値でゴールに着き、遠回りしていない。
+        self.assert_arrives(handle, GOAL)
         self.assertLess(
             self.path_length, MAX_GOAL_PATH_M, f'travelled {self.path_length:.1f} m to the goal',
         )
-        self.assert_no_collision()
-        self.assert_stays_stopped('after arrival')
 
     def test_04_cancel_stops_robot(self):
         # Given: 走行中。
@@ -263,6 +342,61 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assertEqual(result.status, GoalStatus.STATUS_CANCELED)
         self.assert_stays_stopped('after cancel')
         self.assert_no_collision()
+
+    # ここから故障注入。走行中に故障を入れ、機体が止まるかゴールに着くかを真値で見る。
+    # ゴールは仕切りのこちらと向こうを交互に使い、毎回回り込ませる。
+
+    def test_05_scan_dropout_stops_then_recovers(self):
+        handle = self.start_driving(CANCEL_GOAL)
+        self.inject(fault_scan_drop=True)
+        self.assert_stops('after scan dropout')
+        self.assert_stays_stopped('while scans are missing')
+        self.resume()
+        self.assert_arrives(handle, CANCEL_GOAL)
+
+    def test_06_stale_scans_stop_robot(self):
+        handle = self.start_driving(GOAL)
+        self.inject(fault_scan_age=1.0)
+        self.assert_stops('with 1.0 s old scans')
+        self.resume()
+        self.assert_arrives(handle, GOAL)
+
+    def test_07_slightly_late_scans_reach_goal(self):
+        self.inject(fault_scan_age=0.2)
+        self.assert_arrives(self.start_driving(CANCEL_GOAL), CANCEL_GOAL)
+
+    def test_08_odometry_dropout_stops_then_recovers(self):
+        handle = self.start_driving(GOAL)
+        self.inject(fault_odom_drop=True)
+        self.assert_stops('after odometry dropout')
+        self.resume()
+        self.assert_arrives(handle, GOAL)
+
+    def test_09_slow_motor_response_reaches_goal(self):
+        self.inject(fault_cmd_delay=0.2)
+        self.assert_arrives(self.start_driving(CANCEL_GOAL), CANCEL_GOAL)
+
+    def test_10_odometry_scale_error_reaches_goal(self):
+        self.inject(fault_odom_scale=1.1)
+        self.assert_arrives(self.start_driving(GOAL), GOAL)
+
+    def test_11_planner_hang_stops_robot(self):
+        handle = self.start_driving(CANCEL_GOAL)
+        self.pause('vi_planner')
+        self.assert_stops('after vi_planner hangs')
+        self.resume()
+        self.assert_arrives(handle, CANCEL_GOAL)
+
+    def test_12_dropped_scans_reach_goal(self):
+        self.inject(fault_scan_drop_ratio=0.3)
+        self.assert_arrives(self.start_driving(GOAL), GOAL)
+
+    def test_13_smoother_hang_stops_robot(self):
+        handle = self.start_driving(CANCEL_GOAL)
+        self.pause('velocity_smoother')
+        self.assert_stops('after velocity_smoother hangs')
+        self.resume()
+        self.assert_arrives(handle, CANCEL_GOAL)
 
 
 @launch_testing.post_shutdown_test()
