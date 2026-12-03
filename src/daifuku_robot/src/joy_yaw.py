@@ -24,8 +24,8 @@ from rclpy.subscription import Subscription
 from rclpy.time import Time
 from sensor_msgs.msg import Imu
 
-GAIN: Final = 0.8
-MAX_CORRECTION: Final = 0.2  # rad/s
+GAIN: Final = 0.4
+MAX_CORRECTION: Final = 0.12  # rad/s
 MAX_AGE_NS: Final = 250_000_000
 
 

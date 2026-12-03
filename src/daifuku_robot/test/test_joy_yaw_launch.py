@@ -139,7 +139,7 @@ class TestJoyYaw(unittest.TestCase):
     def test_turn_tracking_and_zero_on_release(self) -> None:
         self.rig.rate = 0.25
         self.rig.joy.axes[2] = 0.3625  # 目標 0.6 rad/s
-        self.rig.expect(lambda cmd: 0.68 < cmd.angular.z <= 0.801, '補正した正方向の旋回')
+        self.rig.expect(lambda cmd: 0.68 < cmd.angular.z <= 0.721, '補正した正方向の旋回')
         self.rig.joy.axes[2] = 0.0
         self.rig.expect(lambda cmd: cmd.angular.z == 0.0, 'スティック解放後の旋回ゼロ')
         self.rig.send_odom = False
@@ -150,7 +150,7 @@ class TestJoyYaw(unittest.TestCase):
         self.rig.joy.buttons[11] = 1
         self.rig.rate = 0.25
         self.rig.expect(
-            lambda cmd: abs(cmd.linear.x - 0.8) < 1e-6 and -0.201 <= cmd.angular.z < -0.08,
+            lambda cmd: abs(cmd.linear.x - 0.8) < 1e-6 and -0.121 <= cmd.angular.z < -0.08,
             '十字キー走行中の向き保持',
         )
         self.rig.send_imu = False
@@ -160,7 +160,7 @@ class TestJoyYaw(unittest.TestCase):
         )
         self.rig.send_imu = True
         self.rig.rate = -0.25
-        self.rig.expect(lambda cmd: 0.08 < cmd.angular.z <= 0.201, 'IMU 復帰後の向き保持')
+        self.rig.expect(lambda cmd: 0.08 < cmd.angular.z <= 0.121, 'IMU 復帰後の向き保持')
         self.rig.joy.buttons[12] = 1
         self.rig.expect(
             lambda cmd: cmd.linear.x == 0.0 and cmd.angular.z == 0.0,
@@ -174,10 +174,16 @@ class TestJoyYaw(unittest.TestCase):
             '十字キー走行と初期方位での旋回ゼロ',
         )
         initial_yaw = self.rig.yaw
+        self.rig.yaw_goal = math.remainder(initial_yaw + 0.2, math.tau)
+        self.rig.rate = 0.5
+        self.rig.expect(
+            lambda cmd: self.rig.yaw_goal is None and abs(cmd.angular.z + 0.08) < 1e-6,
+            '方位ずれ 0.2 rad に対して -0.08 rad/s で補正する',
+        )
         self.rig.yaw_goal = math.remainder(initial_yaw + 0.5, math.tau)
         self.rig.rate = 0.5
         self.rig.expect(
-            lambda cmd: self.rig.yaw_goal is None and abs(cmd.angular.z + 0.2) < 1e-6,
+            lambda cmd: self.rig.yaw_goal is None and abs(cmd.angular.z + 0.12) < 1e-6,
             '方位ずれ 0.5 rad で補正が上限に達する',
         )
         self.rig.yaw_goal = initial_yaw
