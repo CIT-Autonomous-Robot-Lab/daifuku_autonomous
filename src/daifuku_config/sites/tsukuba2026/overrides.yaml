@@ -1,7 +1,7 @@
 # 提供された2026地図を使う。2025や旧GLIM地図の順路は共用しない。
 site:
   map:
-    navigation: tsukuba2026/tsukuba2026_modified_030m.yaml  # /map: 編集済み原図を0.30mに縮小
+    navigation: tsukuba2026/tsukuba2026_modified.yaml  # /map: 0.20 mの編集済み原図
     localization: tsukuba2026/tsukuba2026.yaml  # /map_loc: 提供された元地図
     pointcloud: tsukuba2026/tsukuba2026.pcd
 
@@ -18,14 +18,15 @@ daifuku_navigation:
   vi_planner:
     ros__parameters:
       solver: frontier2d_sparse_compact
-      map_scale: 1  # 0.30mの計画用地図をそのまま使う
+      map_scale: 1  # 0.20 mの計画用地図をそのまま使う
+      compact_ram_limit_mb: 5500  # 既定 0: 約5,342 MiBの値関数をRAMに置く
       map_penalty_radius: 0.0  # 共通 0.4 [m]: 計画用地図の障害物を追加で膨張させない
       action_names: ["forward", "back", "right", "rightfwsl", "rightfw", "left", "leftfwsl", "leftfw"]  # 既定 6手: 津田沼と同じ8手
-      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]  # 移動量を0.30mのセル幅に揃える
+      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]
       action_rotation_deg: [0.0, 0.0, -42.0, -42.0, -18.0, 42.0, 42.0, 18.0]  # 姿勢グリッドの6度刻みに揃える
       goal_margin_radius: 0.5  # 共通設定が変わっても筑波2026の到達許容半径は0.50mを維持
       max_rollout_steps: 100000  # 既定 10000: 大域の回り込みを許す
       cost_drawing_threshold: 600  # 既定 60: 広域の表示範囲を広げる
       early_start: false  # 既定 false: 全域の計算を終えてから追従を開始する
-      waypoint_prefetch: true  # 既定 false: 8 GB Pi 5で走行中に次の点を解く
-      waypoint_prefetch_threads: 1  # 既定 1: 追従と自己位置推定のCPUを残す
+      waypoint_prefetch: false
+      value_publish_interval_ms: -1  # 既定 500: VIのデバッグ描画を無効にする

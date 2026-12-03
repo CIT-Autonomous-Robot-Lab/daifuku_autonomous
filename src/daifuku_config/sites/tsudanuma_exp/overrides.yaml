@@ -20,15 +20,15 @@ daifuku_navigation:
   vi_planner:
     ros__parameters:
       solver: frontier2d_sparse_compact  # 既定 frontier2d_sparse: 津田沼と同じ省メモリ版
-      map_scale: 3  # 既定 1: 津田沼と同じ内部解像度 0.30 m
+      map_scale: 2  # 既定 1: 津田沼と同じ内部解像度 0.20 m
       map_penalty_radius: 0.0  # 共通 0.4 [m]: 計画用地図の障害物を追加で膨張させない
       action_names: ["forward", "back", "right", "rightfwsl", "rightfw", "left", "leftfwsl", "leftfw"]  # 既定 6手: 旋回前進を2段にした8手
-      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]  # 既定 [0.3, -0.2, 0.0, 0.2, 0.0, 0.2]: 0.30 mのセル幅に揃える
+      action_forward_m: [0.6, -0.3, 0.0, 0.3, 0.6, 0.0, 0.3, 0.6]
       action_rotation_deg: [0.0, 0.0, -42.0, -42.0, -18.0, 42.0, 42.0, 18.0]  # 既定 [0, 0, -20, -20, 20, 20]: 6°刻みの姿勢グリッドに揃える
       goal_margin_radius: 0.5  # 既定 0.3 m: 津田沼の到達許容半径を維持する
       max_rollout_steps: 100000  # 既定 10000: 大域の回り込みを許す
       cost_drawing_threshold: 600  # 既定 60: 広域の表示範囲を広げる
-      early_start: true  # 既定 false: 方策が接続した時点で開始する
-      waypoint_prefetch: true  # 既定 false: 8 GB機向け
-      waypoint_prefetch_threads: 1  # 既定 1: 先読みを1スレッドに制限
+      early_start: false
+      waypoint_prefetch: false
+      value_publish_interval_ms: -1  # 既定 500: VIのデバッグ描画を無効にする
       costmap_multiplier: 3.0  # 既定 1.0: 画素値20を計画コスト60にする

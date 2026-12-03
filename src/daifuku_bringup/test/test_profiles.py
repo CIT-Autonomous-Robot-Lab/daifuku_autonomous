@@ -73,6 +73,11 @@ def test_installed_site_composes_its_maps_and_one_watcher(
     assert context.launch_configurations['map_pcd'] == str(pcd)
     emcl3d = params.load(context.launch_configurations['emcl3d_params_file'])
     assert emcl3d['emcl3d']['ros__parameters']['cloud_topic'] == '/livox/lidar_elevation'
+    navigation = params.load(context.launch_configurations['params_file'])
+    vi = navigation['vi_planner']['ros__parameters']
+    if site in {'tsudanuma', 'tsudanuma_exp', 'tsukuba2026'}:
+        map_info = params.load(context.launch_configurations['map'])
+        assert map_info['resolution'] * vi['map_scale'] == pytest.approx(0.20)
     if site == 'tsudanuma_exp':
         costmap = Path(context.launch_configurations['costmap_yaml'])
         assert (costmap.parent / params.load(costmap)['image']).is_file()
@@ -82,5 +87,4 @@ def test_installed_site_composes_its_maps_and_one_watcher(
         )
         assert mask is not None
         assert mask.shade_at(-32.3, -35.028) == 1
-        navigation = params.load(context.launch_configurations['params_file'])
-        assert navigation['vi_planner']['ros__parameters']['costmap_multiplier'] == 3.0
+        assert vi['costmap_multiplier'] == 3.0

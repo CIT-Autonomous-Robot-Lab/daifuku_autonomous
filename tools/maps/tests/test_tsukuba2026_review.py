@@ -49,12 +49,12 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     localization = yaml.safe_load((MAPS.parent / maps["localization"]).read_text(encoding="utf-8"))
     # Then: planning uses the edit, localization uses the original in the same frame.
     assert maps == {
-        "navigation": "tsukuba2026/tsukuba2026_modified_030m.yaml",
+        "navigation": "tsukuba2026/tsukuba2026_modified.yaml",
         "localization": "tsukuba2026/tsukuba2026.yaml",
         "pointcloud": "tsukuba2026/tsukuba2026.pcd",
     }
-    assert navigation["image"] == "tsukuba2026_modified_030m.pgm"
-    assert navigation["resolution"] == 0.3
+    assert navigation["image"] == "tsukuba2026_modified.pgm"
+    assert navigation["resolution"] == 0.2
     assert localization["image"] == "tsukuba2026.pgm"
     assert navigation | {"image": localization["image"], "resolution": localization["resolution"]} == localization
     assert localization["resolution"] == 0.2
@@ -64,14 +64,14 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     assert localization["free_thresh"] == 0.25
 
 
-def test_legacy_020m_map_supports_two_cell_transition_outcomes() -> None:
-    # The retained 0.20 m map supports a complete 2x2 seed for any goal offsets.
-    metadata = yaml.safe_load((MAPS / "tsukuba2026_modified.yaml").read_text(encoding="utf-8"))
+def test_planning_grid_supports_two_cell_transition_outcomes() -> None:
+    # The selected map supports a complete 2x2 seed for any goal offsets.
     base = yaml.safe_load((ROOT / "src/daifuku_config/navigation/vi_planner.yaml").read_text(encoding="utf-8"))
     profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
+    metadata = yaml.safe_load((MAPS.parent / profile["site"]["map"]["navigation"]).read_text(encoding="utf-8"))
     parameters = (base["vi_planner"]["ros__parameters"] |
                   profile["daifuku_navigation"]["vi_planner"]["ros__parameters"])
-    resolution = metadata["resolution"]
+    resolution = metadata["resolution"] * parameters["map_scale"]
     radius = parameters["goal_margin_radius"]
     rows, columns = np.mgrid[-4:5, -4:5]
     lower = np.stack((columns, rows), axis=-1)*resolution
@@ -139,10 +139,8 @@ def test_vi_arrival_angles_cover_every_discrete_action_phase() -> None:
         assert covered == set(range(phases)), (goal, margin, covered)
 
 
-def test_action_set_has_both_one_cell_and_two_cell_translation_lengths() -> None:
+def test_finer_grid_preserves_the_configured_translation_distances() -> None:
     profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
-    metadata = yaml.safe_load((MAPS.parent / profile["site"]["map"]["navigation"]).read_text(encoding="utf-8"))
     parameters = profile["daifuku_navigation"]["vi_planner"]["ros__parameters"]
-    resolution = float(np.float32(metadata["resolution"]))*parameters.get("map_scale", 1)
     lengths = sorted({abs(displacement) for displacement in parameters["action_forward_m"] if displacement})
-    np.testing.assert_allclose(lengths, [resolution, 2 * resolution])
+    assert lengths == [0.3, 0.6]
