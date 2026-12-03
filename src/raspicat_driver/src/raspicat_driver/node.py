@@ -150,7 +150,7 @@ class RaspicatDriver(LifecycleNode):
         self.declare_parameter('steps_per_revolution', 447.0)
         self.declare_parameter('odom_hz', 50.0)
         self.declare_parameter('initial_motor_power', False)
-        self.declare_parameter('cmd_vel_timeout', 60.0)
+        self.declare_parameter('cmd_vel_timeout', 1.0)
         self.declare_parameter('publish_tf', True)
         self.declare_parameter('odom_frame_id', 'odom')
         self.declare_parameter('odom_child_frame_id', 'base_footprint')
@@ -266,8 +266,10 @@ class RaspicatDriver(LifecycleNode):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
 
+        # Check four times per timeout so the motors stop within 1.25x of it.
         self._watchdog_timer = self.create_timer(
-            1.0, self._check_watchdog, callback_group=self._motor_group
+            min(1.0, self._cmd_vel_timeout / 4.0), self._check_watchdog,
+            callback_group=self._motor_group,
         )
         self._watchdog_timer.cancel()
         self._switches_timer = self.create_timer(

@@ -54,7 +54,7 @@ def quaternion_z(yaw: float) -> tuple[float, float]:
 class FakeRobot(Node):
     """差動二輪の運動学だけを持つ機体。真値は /e2e/ground_truth に出す.
 
-    実機の自前ドライバは指令が途切れても最後の指令を保持する (cmd_vel_timeout 60 秒)。
+    実機の自前ドライバは指令が途切れても最後の指令を保持する (cmd_vel_timeout まで)。
     同じ振る舞いにして、計画側がゼロを送らずに止まったつもりになる不具合を隠さない。
     指令は実機と同じく twist_mux の出力 /cmd_vel_mux から受ける。
     """
