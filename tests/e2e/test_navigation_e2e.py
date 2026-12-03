@@ -41,7 +41,7 @@ from tf2_ros import Buffer, TransformListener
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from world import START, write_map  # noqa: E402
+from world import footprint_hits, Grid, read_map, START, write_map  # noqa: E402
 
 # VI の goal_margin_radius (0.5 m) に 0.1 m の余裕。VI の調整に合わせて広げない。
 GOAL_TOLERANCE_M = 0.6
@@ -50,14 +50,23 @@ LOCALIZATION_TOLERANCE_RAD = math.radians(10.0)
 STOPPED_SPEED = 1e-3
 # 仕切り壁を回り込んだ先。START から直進では届かない。
 GOAL = (8.5, 1.5)
+# START から GOAL へ仕切りの上端を回る最短経路は約 10 m。遅い復帰や迂回を捕まえる上限。
+# 所要時間は CPU 負荷で大きく変わるので、上限は真値の走行距離で引く。
+MAX_GOAL_PATH_M = 15.0
 # 取り消しの試験で走らせる先。ゴール到達後の位置から仕切りの向こうへ戻る。
 CANCEL_GOAL = (1.0, 2.5)
+# 止まった後、再び動き出さないことを見る時間。
+HOLD_STOPPED_S = 1.0
+# generate_test_description が書いた地図。テストは同じプロセスで走る。
+MAP_YAML: Path | None = None
 
 
 @pytest.mark.launch_test
 def generate_test_description():
+    global MAP_YAML
     workdir = Path(tempfile.mkdtemp(prefix='daifuku_e2e_'))
-    map_yaml = str(write_map(workdir))
+    MAP_YAML = write_map(workdir)
+    map_yaml = str(MAP_YAML)
     entry = os.path.join(
         get_package_share_directory('daifuku_bringup'), 'launch', 'navigation.vtc.launch.py',
     )
@@ -84,7 +93,7 @@ def generate_test_description():
         robot,
         navigation,
         launch_testing.actions.ReadyToTest(),
-    ]), {'robot': robot}
+    ])
 
 
 def yaw_of(q) -> float:
@@ -103,6 +112,12 @@ class TestNavigationEndToEnd(unittest.TestCase):
         rclpy.init()
         cls.node = rclpy.create_node('e2e_probe')
         cls.truth: Odometry | None = None
+        cls.grid: Grid = read_map(MAP_YAML)
+        # 機体の外形が壁に掛かった最初の真値の姿勢。偽ロボットには衝突判定が無い。
+        cls.collision: tuple[float, float, float] | None = None
+        # 真値の累積走行距離。各テストが走り始める前に 0 に戻す。
+        cls.path_length = 0.0
+        cls.last_position: tuple[float, float] | None = None
         cls.maps: list[OccupancyGrid] = []
         cls.node.create_subscription(Odometry, 'e2e/ground_truth', cls._on_truth, 10)
         cls.node.create_subscription(
@@ -125,6 +140,13 @@ class TestNavigationEndToEnd(unittest.TestCase):
     @classmethod
     def _on_truth(cls, msg: Odometry) -> None:
         cls.truth = msg
+        pose = msg.pose.pose
+        x, y, yaw = pose.position.x, pose.position.y, yaw_of(pose.orientation)
+        if cls.last_position is not None:
+            cls.path_length += math.dist(cls.last_position, (x, y))
+        cls.last_position = (x, y)
+        if cls.collision is None and footprint_hits(cls.grid, x, y, yaw):
+            cls.collision = (x, y, yaw)
 
     def spin_until(self, condition: Callable[[], bool], timeout: float, what: str) -> None:
         deadline = time.monotonic() + timeout
@@ -137,6 +159,16 @@ class TestNavigationEndToEnd(unittest.TestCase):
     def wait_future(self, future, timeout: float, what: str):
         self.spin_until(future.done, timeout, what)
         return future.result()
+
+    def assert_no_collision(self) -> None:
+        self.assertIsNone(self.collision, 'robot footprint overlapped a wall at (x, y, yaw)')
+
+    def assert_stays_stopped(self, what: str) -> None:
+        self.spin_until(lambda: self.truth_speed() < STOPPED_SPEED, 3, f'stop {what}')
+        stopped_at = time.monotonic()
+        while time.monotonic() - stopped_at < HOLD_STOPPED_S:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+            self.assertLess(self.truth_speed(), STOPPED_SPEED, f'robot moved again {what}')
 
     def truth_speed(self) -> float:
         twist = self.truth.twist.twist
@@ -196,18 +228,23 @@ class TestNavigationEndToEnd(unittest.TestCase):
 
     def test_03_reaches_goal_around_partition(self):
         # When: 仕切りの向こうへ単発ゴールを送る。
+        type(self).path_length = 0.0
         handle = self.wait_future(
             self.navigate.send_goal_async(self.goal(*GOAL)), 30, 'goal acceptance',
         )
         self.assertTrue(handle.accepted)
         result = self.wait_future(handle.get_result_async(), 240, 'navigation result')
 
-        # Then: 推定ではなく真値でゴールに着き、その場で止まる。
+        # Then: 推定ではなく真値でゴールに着き、壁に触れず、その場で止まり続ける。
         self.assertEqual(result.status, GoalStatus.STATUS_SUCCEEDED)
         position = self.truth.pose.pose.position
         distance = math.hypot(position.x - GOAL[0], position.y - GOAL[1])
         self.assertLess(distance, GOAL_TOLERANCE_M, f'arrived {distance:.2f} m from goal')
-        self.spin_until(lambda: self.truth_speed() < STOPPED_SPEED, 3, 'stop after arrival')
+        self.assertLess(
+            self.path_length, MAX_GOAL_PATH_M, f'travelled {self.path_length:.1f} m to the goal',
+        )
+        self.assert_no_collision()
+        self.assert_stays_stopped('after arrival')
 
     def test_04_cancel_stops_robot(self):
         # Given: 走行中。
@@ -220,16 +257,17 @@ class TestNavigationEndToEnd(unittest.TestCase):
         # When: 取り消す。
         self.wait_future(handle.cancel_goal_async(), 10, 'cancel response')
 
-        # Then: 偽ロボットは最後の指令を保持するので、計画側がゼロを送らない限り止まらない。
-        self.spin_until(lambda: self.truth_speed() < STOPPED_SPEED, 3, 'stop after cancel')
-        stopped_at = time.monotonic()
-        while time.monotonic() - stopped_at < 1.0:
-            rclpy.spin_once(self.node, timeout_sec=0.1)
-            self.assertLess(self.truth_speed(), STOPPED_SPEED, 'robot moved again after cancel')
+        # Then: 取り消しとして終わり、止まり続ける。偽ロボットは最後の指令を保持するので、
+        # 計画側がゼロを送らない限り止まらない。
+        result = self.wait_future(handle.get_result_async(), 10, 'cancel result')
+        self.assertEqual(result.status, GoalStatus.STATUS_CANCELED)
+        self.assert_stays_stopped('after cancel')
+        self.assert_no_collision()
 
 
 @launch_testing.post_shutdown_test()
-class TestFakeRobotExit(unittest.TestCase):
+class TestProcessesExit(unittest.TestCase):
 
-    def test_fake_robot_exits_cleanly(self, proc_info, robot):
-        launch_testing.asserts.assertExitCodes(proc_info, [0, -2, -15], process=robot)
+    def test_all_processes_exit_cleanly(self, proc_info):
+        # 走行中に落ちたノードもここで非ゼロの終了コードとして現れる (use_respawn は既定 false)。
+        launch_testing.asserts.assertExitCodes(proc_info, [0, -2, -15])
