@@ -230,7 +230,7 @@ docker compose -f docker/dev/compose.yaml up -d
 ```
 
 操作パネル（[`daifuku_rqt`](../../src/daifuku_rqt/README.md)）も同じ形で起動します。
-新規パッケージなので、初回は`build-autonomous`でビルドしてから実行してください。
+初回は `build-autonomous` でビルドしてから実行してください。
 
 ```powershell
 .\docker\dev\tools\windows\rqt.ps1

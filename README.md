@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/CIT-Autonomous-Robot-Lab/daifuku_autonomous/actions/workflows/ci.yml/badge.svg)](https://github.com/CIT-Autonomous-Robot-Lab/daifuku_autonomous/actions/workflows/ci.yml)
 
-[Raspberry Pi Cat](https://rt-net.jp/products/raspicat)をROS 2で自律移動させるためのワークスペースです。
-経路計画と追従は価値反復プランナが担い、地図配信や速度平滑化にはNavigation2のノードを使います。
+[Raspberry Pi Cat](https://rt-net.jp/products/raspicat)をROS 2 Humbleで自律移動させるワークスペースです。
+価値反復プランナが経路を計画し、追従します。実機の場所別起動では `vq_map_server` が地図を配信し、速度平滑化には Navigation2 のノードを使います。
 
 - 2D LiDARまたはLivox Mid-360に対応
 - SLAM Toolboxによる地図作成
@@ -36,7 +36,7 @@
     |
     +--> [emcl3d] -- map -> odom (TF)
     |        ^
-    |        +-- (file) -- PCD map
+    |        +-- [vq_map_server_3d] <-- (file) -- PCD map
     |        +-- /initialpose -- [RViz]
     |
     +--> [pointcloud_to_laserscan]                          [vi_planner]
@@ -122,14 +122,13 @@ Mapping instead of navigation:
 /tf (odom -> base_footprint) -> [slam_toolbox] -- /tf ---> map -> odom
 ```
 
-2D LiDAR だけで自律移動する場合は `lidar:=2d localization:=emcl2` などを指定します。
+2D LiDAR だけで自律移動する場合は、機体側の IMU 融合も無効にします。
+起動引数は[自律移動の起動コマンド](docs/usage/navigation.md#起動コマンド)を参照してください。
 つくば2025で EMCL2 を使う場合は、位置推定専用の `/scan_loc` を使います。
 地図作成では `mapping.launch.py` を使い、自律移動の launch とは同時に起動しません。
 起動方法は [自律移動](docs/usage/navigation.md) と [地図作成](docs/usage/mapping.md) を参照してください。
 
 ## ドキュメント
-
-個々のページは下の目次から辿ってください。**ここに一覧を写さないこと**（二重に持つと片方が古くなる）。
 
 - [セットアップ](docs/setup/README.md) — 実行環境・SDカード・LiDAR・ネットワーク
 - [使い方](docs/usage/README.md) — 地図作成・自律移動・日常操作・トラブルシューティング
