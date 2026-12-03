@@ -236,6 +236,19 @@ def test_outside_mask_passes_velocity_without_resume(bus: GateBus) -> None:
     assert set(bus.output) == {(0.4, 0.3)}
 
 
+def test_nonfinite_position_holds_through_recovery_until_resume(bus: GateBus) -> None:
+    bus.expect_velocity((0.4, 0.3))
+    bus.position = float('nan')
+    bus.expect_velocity((0.0, 0.0))
+
+    bus.position = 5.5  # A valid position outside the mask cannot clear the hold.
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.0, 0.0)}
+    bus.resume()
+    bus.expect_velocity((0.4, 0.3))
+
+
 @pytest.mark.parametrize('exit_position', [3.5, 5.5], ids=['background', 'outside-mask'])
 def test_stop_stays_held_when_leaving_zone_before_resume(
     bus: GateBus, exit_position: float,

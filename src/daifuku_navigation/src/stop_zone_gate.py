@@ -12,7 +12,7 @@
 # limitations under the License.
 """Stop autonomous velocity inside a labeled map region until acknowledged."""
 
-from math import hypot
+from math import hypot, isfinite
 from pathlib import Path
 from typing import Final
 
@@ -95,7 +95,10 @@ class StopZoneGate(Node):
         age = now_ns - min(map_stamp, self._map_seen_ns)
         if map_stamp <= 0 or not 0 <= age <= _MAP_TF_MAX_AGE_NS:
             return None
-        shade = self._mask.shade_at(*_map_xy(odom.pose.pose.position, correction.transform))
+        x, y = _map_xy(odom.pose.pose.position, correction.transform)
+        if not (isfinite(x) and isfinite(y)):
+            return None
+        shade = self._mask.shade_at(x, y)
         return BACKGROUND_SHADE if shade is None else shade
 
     def _refresh(self) -> None:
