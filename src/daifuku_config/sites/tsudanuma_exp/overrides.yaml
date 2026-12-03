@@ -1,10 +1,11 @@
-# 津田沼の自己位置推定と運動設定を使い、VIP の計画入力だけを変える。
+# 津田沼の自己位置推定と運動設定を使う実験サイト。
 site:
   map:
-    navigation: tsudanuma/navigation/tsudanuma-challenge_nav_corridor.yaml
+    navigation: tsudanuma_exp/navigation/narrow_corridor.yaml
     localization: tsudanuma/localization/tsudanuma-challenge_loc.yaml
     pointcloud: tsudanuma/map_tsudanuma_aligned.pcd
     costmap: tsudanuma_exp/navigation/serpentine.yaml
+    stop_zones: tsudanuma_exp/navigation/stop_zones.pgm
 
 daifuku_perception:
   pointcloud_to_laserscan:

@@ -24,6 +24,7 @@ import pytest
 
 from daifuku_bringup_launch import composition
 from daifuku_navigation_launch import nav2_params
+from daifuku_navigation_launch.stop_zones import StopMask
 
 
 @pytest.mark.parametrize('site', params.available_overrides())
@@ -75,5 +76,11 @@ def test_installed_site_composes_its_maps_and_one_watcher(
     if site == 'tsudanuma_exp':
         costmap = Path(context.launch_configurations['costmap_yaml'])
         assert (costmap.parent / params.load(costmap)['image']).is_file()
+        mask = StopMask.load(
+            Path(context.launch_configurations['stop_zone_mask']),
+            Path(context.launch_configurations['map']),
+        )
+        assert mask is not None
+        assert mask.shade_at(-32.3, -35.028) == 1
         navigation = params.load(context.launch_configurations['params_file'])
         assert navigation['vi_planner']['ros__parameters']['costmap_multiplier'] == 3.0
