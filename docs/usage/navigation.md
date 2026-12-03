@@ -43,7 +43,7 @@ tmux attach -t nav
 | 窓 | 中身 | 操作 |
 |---|---|---|
 | `nav` | 価値反復プランナ（経路計画・追従）、emcl3d（自己位置推定）、地図サーバ | 終了は`Ctrl-C` |
-| `motor` | モーター電源 | `Enter`で実行。止めるときは同じ窓で`control.sh stop` |
+| `motor` | モーター電源 | `Enter` で入れる。終了時は `bash tools/control.sh motor off` で切る |
 | `check` | ノードとトピックの確認 | |
 
 `motor`の窓だけ`Enter`を送っていません。機体が動ける状態になる操作なので、周囲を
@@ -80,13 +80,9 @@ Mid-360のIMU融合（`use_mid360_imu`）は既定の`true`のまま使ってい
 **起動時は機体を静止させておいてください。** Mid-360のジャイロの電源投入時バイアス
 （実測+0.80 deg/s = 48 deg/min）を`prepare_mid360_imu`が測って引きます。
 
-**LiDARのドライバの引数はnavigationのlaunchにはありません。** センサーを立てるのは
-`raspicat`サービス（`robot.launch.py`）のほうで、`lidar`も`lidar_z`も
-`publish_lidar_tf`もそちらの引数です。2D LiDAR構成にするならリポジトリルートの
-`.env`に`LIDAR=2d`を書いて`docker compose up -d`してください（ネイティブ環境では
-`robot.launch.py`へ`lidar:=2d`を渡します）。`lidar_z`の既定0.275はこの機体の
-Mid-360の搭載高さ（接地面から275mm、2026-08-03実測）なので、機体を変えたら実測し
-直してください。`use_rviz`の既定は`false`です。
+LiDAR ドライバを起動するのは `raspicat` サービス（`robot.launch.py`）です。
+`lidar_z` と `publish_lidar_tf` は機体側で指定します。`lidar` は両方の launch にあり、同じ値にそろえます。
+`lidar_z` の既定はこの機体で実測した 0.275 m です。機体を変えたら測り直してください。
 
 津田沼で走らせるときは`navigation.tsudanuma.launch.py`を使います（[津田沼（EMCL3D）で動かす](#津田沼emcl3dで動かす)）。
 
@@ -95,8 +91,7 @@ Mid-360の搭載高さ（接地面から275mm、2026-08-03実測）なので、�
 価値反復グローバル／ローカルプランナとMid-360が既定構成です。RVizは既定では
 起動しません（実機がheadlessのため。PC側から開きます）。
 
-19Fと津田沼ではEMCL3Dが既定です。`vi_planner`は`localizer: "external"`のまま
-外部推定器が配信するTFから姿勢を取得します。
+場所別の launch では EMCL3D が既定です。`vi_planner` は `localizer: "external"` のまま、外部推定器の TF から姿勢を取得します。
 
 **基本起動では、地図も場所ごとの調整も引数で渡しません。** 走らせる場所はlaunchの名前で
 決まり（`navigation.19f.launch.py`なら`19f`）、`overrides`はその場所の
@@ -210,8 +205,10 @@ ros2 launch daifuku_bringup navigation.19f.launch.py \
   use_sim_time:=false
 ```
 
-EMCL3DはMid-360の点群を使います。2D LiDARだけで走る場合は
-`lidar:=2d localization:=emcl2`を明示します。RVizを同じ端末から開く場合は`use_rviz:=true`を渡します。
+EMCL3D は Mid-360 の点群を使います。2D LiDAR だけで走る場合は、先に
+[機体側の IMU 融合を無効にして 2D LiDAR を選び](../setup/docker.md#本体ドライバを選ぶ)、
+navigation に `lidar:=2d localization:=emcl2` を指定してください。
+RViz を同じ端末から開く場合は `use_rviz:=true` を渡します。
 
 軽量Docker環境:
 
@@ -336,7 +333,7 @@ ros2 launch daifuku_bringup navigation.19f.launch.py velocity_smoother:=false
 大きくなっても載ります。経路計画と経路追従はその確定出力を共有場として使い、追従が
 スキャンから書いたペナルティを全域伝播（`global_sweep`、既定で有効）が広域の経路まで
 広げます。狭域・広域は独立したworkerで常時反復し、収束後も再確認します。
-CPU配分は1コア基準で`local_cpu_share: 0.6`、`global_cpu_share: 0.2`です。
+共通の CPU 配分は 1 コア基準で `local_cpu_share: 1.5`、`global_cpu_share: 0.2` です。
 局所は有限の正値で1を超えると補助スレッドを使えます。広域は`0 < share <= 1`です。
 実際のスレッドCPU時間で休止量を決め、制御周期やロック待ちは計算時間と区別します。
 初回solve・先読み・自己位置推定・制御のCPU使用量はこの配分に含みません。
@@ -368,8 +365,8 @@ PCDはGitに含めません。取得と座標の整合（`tools/maps/align_tsuda
 ros2 launch daifuku_bringup navigation.tsudanuma.launch.py
 ```
 
-起動後はRVizの「2D Pose Estimate」で初期位置と向きを与えます。実機では
-`use_sim_time:=false`で、実機とPCの時計を同期しておきます。
+起動後は RViz の「2D Pose Estimate」で初期位置と向きを与えます。実機では
+`use_sim_time:=false` を使い、[実機と PC の時計](troubleshooting.md#raspberry-pi-と-pc-の時刻がずれる)を合わせておきます。
 
 計画地図は順路から生成した回廊です。順路を変えたら
 `navigation/tsudanuma-challenge_nav.yaml`（`tsudanuma-challenge_nav3_9.pgm`）を元に
@@ -382,6 +379,9 @@ ros2 launch daifuku_bringup navigation.tsudanuma.launch.py
 [地図ごとの解像度とメモリ](../../src/daifuku_config/README.md#地図ごとの解像度とメモリ)を参照してください。
 津田沼で先読みを使う構成は8 GB機が前提です。4 GB機で走らせる場合は
 [先読みを無効にしてください](#次の点を走行中に解いておくwaypoint_prefetch)。
+
+`navigation.tsudanuma_exp.launch.py` は津田沼のセンサー・自己位置推定設定を使い、
+VI には[蛇行コスト地図](../../src/daifuku_maps/maps/tsudanuma_exp/README.md)を渡す実験用の入口です。
 
 ## ゴールを指定する
 
@@ -438,8 +438,8 @@ solveの過去の実測は19Fが29秒、津田沼が87秒です。
 `src/daifuku_config/navigation/vi_planner.yaml`の`waypoint_prefetch`を`true`にすると、いまの点へ
 走っているあいだに次の点を別スレッドで解いておき、着いたらsolveを飛ばして受け取ります。
 
-共通設定は`false`です。津田沼とつくば2025では場所別設定で`true`にしています。
-19Fとつくば2026では無効です。
+共通設定は `false` です。津田沼（実験サイトを含む）とつくば2025・2026では、場所別設定で `true` にしています。
+19Fでは無効です。
 
 `/follow_waypoints`の次のゴールが先読みの対象です。ログの
 `prefetched the value function`は先読みの計算が終わったことを示します。
@@ -462,8 +462,8 @@ solveの過去の実測は19Fが29秒、津田沼が87秒です。
 価値関数は地図全域について解きますが、走り出すのに必要なのは**いまの姿勢から
 ゴールまでの経路**だけなので、経路が引けた時点でsolveを打ち切れます。
 
-共通設定では`early_start`は`false`です。19F、津田沼、つくば2026では場所別設定で
-`true`にしています。打ち切りの判定は
+共通設定では `early_start` は `false` です。19Fと津田沼（実験サイトを含む）では `true` にしています。
+つくば2026では無効のため、初回は全域の計算を終えてから追従を始めます。打ち切りの判定は
 ロールアウトそのもの（`compute_path_to_pose`が返すのと同じ辿り方）なので、
 **打ち切った場でも経路は必ず引けます**。先読みとは別物なので、両方同時に有効に
 できます。

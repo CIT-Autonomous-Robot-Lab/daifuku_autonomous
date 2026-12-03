@@ -15,8 +15,7 @@ BCM2711 のレジスタを `0xfe000000` 基点で `ioremap()` して、GPIO・PW
 GPIO / PWM / SPI / I2C はすべて PCIe の先の RP1 側にあります。この物理アドレスには
 何もないので、`insmod` が成功しても、そのアドレスへの書き込みは反映されません。
 
-上流に Pi 5 対応はありません（最新コミット 2025-10-03 時点で `rtmouse.h` の
-`#define RASPBERRYPI` は 1 / 2 / 4 のみ。Issue にも PR にも RP1 の話題なし）。
+このワークスペースでは Pi 5 に rtmouse を入れず、自前ドライバを使います。
 
 動かないのはレジスタに直接書き込む GPIO と PWM だけで、SPI と I2C はカーネルの
 サブシステム API 経由なのでそのまま使えます。そこで、カーネルモジュールを移植する
@@ -129,8 +128,7 @@ dtoverlay=pwm-2chan,pin=12,func=4,pin2=13,func2=4
 **Ubuntu 24.04 の raspi カーネルでは `clk_pwm0` が親の決まらない孤児クロックのまま
 レート 0 で、`rpi-pwm 1f00098000.pwm: failed to get clock rate` になり、`period` の
 書き込みが EINVAL で弾かれます**（2026-08-04 実測。`6.8.0-1047` と `6.8.0-1060` の
-両方で同じ。noble の `linux-raspi` は 6.8 系しか無く、`linux-firmware-raspi` も
-`12-0ubuntu1.1` が最新で上げようがない）。
+両方で確認）。
 
 そこで自前のオーバレイ `daifuku-pwm-clk` で親クロックを明示します
 （[`tools/image/overlays/daifuku-pwm-clk.dts`](../../tools/image/overlays/daifuku-pwm-clk.dts)）。
@@ -186,8 +184,9 @@ echo 1f00098000.pwm | sudo tee /sys/bus/platform/drivers/rpi-pwm/bind
 （[`tools/image/README.md`](../../tools/image/README.md#2-カードを作る)）。あわせて、
 **Pi 5 は RTC のバックアップ電池が無いと過去の時刻で起動します**。NTP が効く前に
 apt が走ると全リポジトリが `Release file ... is not valid yet` で拒否されるので、
-疎通が戻ったら `timedatectl set-ntp true` で時刻を合わせてから
-`sudo bash tools/image/provision.sh` をやり直してください。
+NTP に接続し、[時刻が合ったことを確認](../usage/troubleshooting.md#raspberry-pi-と-pc-の時刻がずれる)
+してから `sudo bash tools/image/provision.sh` をやり直してください。
+初回セットアップ前で `systemd-timesyncd` を使っている場合は `sudo timedatectl set-ntp true` で自動同期を有効にします。
 
 ### 2. 起動する
 
@@ -215,8 +214,7 @@ docker compose up -d
 API が無いので sysfs を通すしかなく、Docker は既定で `/sys` を read-only で見せる
 ため）。
 
-コンテナを使わずホストで直接動かすこともできます。ネイティブの ROS 2 Humble は
-Ubuntu 22.04 前提で Pi 5 では使えないので、その場合も ROS 側はコンテナのままです。
+この手順の Pi 5 は Ubuntu 24.04 を使うため、ROS 2 Humble と機体ノードはコンテナで実行します。
 
 ### EMCL3DをGPUで実行する
 
@@ -296,11 +294,12 @@ Mid-360の時刻同期は`systemctl is-active livox-phc2sys livox-ptp4l`で確�
 `timeout` で落とすことを繰り返すと、グラフは正常に見えるのにそのノードだけデータが
 届かなくなることがあります（[トラブルシューティング](../usage/troubleshooting.md#ros2コマンドを何度か中断したあとそのノードだけ届かなくなる)）。
 
-## 実機で確かめること
+## 実機での確認と較正
 
 2026-08-04 に Pi 5 Model B Rev 1.1（8GB・Ubuntu 24.04.4・6.8.0-1060-raspi）に
 Raspberry Pi Cat の HAT を載せ、**車輪を浮かせた状態でモータを回すところまで**
-確かめました。走行はまだです。ピン・チャネル・アドレス・デバイスパスはすべて
+確かめました。これは初回の確認範囲で、その後の床上での較正は下に記載します。
+ピン・チャネル・アドレス・デバイスパスは
 パラメータに出してあるので、`src/daifuku_config/robot/robot/raspicat_driver.yaml` を直せばコードは
 触らずに済みます。
 
@@ -337,7 +336,7 @@ Raspberry Pi Cat の HAT を載せ、**車輪を浮かせた状態でモータ�
 | I2C | パルスカウンタ 0x10 / 0x11 が応答する。62.5 kHz は RP1 の DesignWare コントローラでも効いていて、142 秒の連続読み出しで `pulses counters failed` は 0 件 |
 | 片輪駆動 | 右だけを回すあいだ左のカウンタは**厳密に 0**（`period` も初期値のまま）。チャネルと方向線が左右で独立していることの確認になる |
 
-次の項目は未確認です。車輪を接地させてから確認します。
+初回の確認では、次の項目が残りました。別の機体や荷重で使う場合も確認してください。
 
 | 項目 | 見かた | 直す場所 |
 | --- | --- | --- |

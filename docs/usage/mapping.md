@@ -8,9 +8,8 @@ Raspberry Pi本体にSSHでつなぎ、`docker/raspberrypi/`環境で地図を�
 そのまま貼り付けて実行できます。tmuxの基本操作は[日常操作と確認](operations.md#tmuxで作業する)を
 参照してください。
 
-まずコンテナを起動します。`raspicat`サービスが`robot.launch.py`を立ち上げるので、
-これでモーターと車輪オドメトリに加えて**LiDARとEKF**——つまりSLAMの入力になる`/scan`と
-`/odom`——が揃います。
+まずコンテナを起動します。`raspicat` サービスが機体ドライバ、LiDAR、EKF を起動します。
+機体側はセンサーの生データと `/odom` を配信し、このあと起動する mapping が `/scan` を生成します。
 
 ```bash
 cd ~/daifuku_autonomous   # リポジトリを置いた場所
@@ -74,13 +73,9 @@ Mid-360のIMU融合（`use_mid360_imu`）は既定の`true`のまま使ってい
 **起動時は機体を静止させておいてください。** Mid-360のジャイロの電源投入時バイアス
 （実測+0.80 deg/s = 48 deg/min）を`prepare_mid360_imu`が測って引きます。
 
-**LiDARの引数は`mapping.launch.py`にはありません。** センサーを立てるのは
-`raspicat`サービス（`robot.launch.py`）のほうで、`lidar`も`lidar_z`も
-`publish_lidar_tf`もそちらの引数です。2D LiDAR構成で地図を作るならリポジトリルートの
-`.env`に`LIDAR=2d`を書いて`docker compose up -d`してください（ネイティブ環境では
-`robot.launch.py`へ`lidar:=2d`を渡します）。`lidar_z`の既定0.275はこの機体の
-Mid-360の搭載高さ（接地面から275mm、2026-08-03実測）なので、機体を変えたら実測し
-直してください。**上のコマンド自体はLiDARの構成によらず同じです。**
+ドライバの設定（`lidar_z`、`publish_lidar_tf` など）は機体側の引数です。`lidar` は機体と mapping の両方でそろえます。
+2D LiDAR を使うときは[機体側の IMU 融合を無効にして 2D LiDAR を選びます](../setup/docker.md#本体ドライバを選ぶ)。
+`.env` を使わずに起動する場合は、[機体側の起動例](../setup/lidar.md#2d-lidar)に従い、mapping にも `lidar:=2d` を渡します。
 
 ネイティブ環境では[コマンドの読み替え](README.md#コマンドの読み替え)に従って前置きの
 `docker compose`部分を外します。地図の様子を見るなら`use_rviz:=true`を足してください。
@@ -168,9 +163,10 @@ docker compose exec ros2 \
 ```bash
 bash tools/control.sh motor on
 bash tools/control.sh teleop keyboard
-# ジョイスティックを使う場合
-bash tools/control.sh teleop joystick
 ```
+
+ジョイスティックを使う場合は[機体側のゲームパッド操作](joystick.md)を使ってください。
+既定で起動するゲームパッドと `control.sh teleop joystick` は併用しません。
 
 速度は`TELEOP_LINEAR_SPEED`と`TELEOP_ANGULAR_SPEED`で変更できます。地図作成では
 既定より遅くしたほうが安定します。
@@ -221,7 +217,7 @@ VIの`unknown_as_obstacle`もコストマップの`track_unknown_space`も、未
 新しい場所で走らせるには`src/daifuku_config/sites/<場所>/overrides.yaml`と、その場所の
 公開navigation launch（`daifuku_bringup`の`navigation.<場所>.launch.py`）が要ります。**どの地図を読むかは、そのoverridesの`site:`節に
 書きます**（`site: map:`の下に`navigation:`と`localization:`の2行。`maps/`からの相対パス。
-[自律移動](navigation.md#地図は2枚)）。overridesの名前と地図の
+[自律移動](navigation.md#計画用地図と自己位置推定用地図)）。overridesの名前と地図の
 ファイル名は揃っていなくて構いませんが、**書き忘れると起動時にエラーで止まります**
 （既定の地図へは落としません）。
 

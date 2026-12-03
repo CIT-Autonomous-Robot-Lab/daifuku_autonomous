@@ -132,19 +132,20 @@ docker compose up -d    # 環境変数は起動時に読まれるのでコンテ
 `true`のときはboot時にバイアスを測定するようになったため、**機体の電源投入時は静止させてください。**
 配線と注意点は[LiDARとオドメトリ](lidar.md#imuと車輪オドメトリ)を参照してください。
 
-`LIDAR`（既定`mid360`。`2d`はraspicatのURG）は`raspicat`サービスの
-`lidar:=`と、自律移動・地図作成側で`/scan`を生成する処理に渡されます。
-ドライバを起動するのは`raspicat`だけですが、`navigation` / `mapping`側も
-同じ`LIDAR`を読むので、両側を揃えてください。
+`LIDAR`（既定は `mid360`）は、機体のドライバと自律移動・地図作成のスキャン生成に使います。
+2D の URG を使う場合は、`.env` で Mid-360 の IMU 融合も無効にしてください。
+別の PC で launch する場合や、つくば2025で 2D LiDAR を使う場合は、launch にも `lidar:=2d` を明示します。
 
-```bash
-sed -i 's|^#*LIDAR=.*|LIDAR=2d|' .env
-docker compose up -d
+```dotenv
+LIDAR=2d
+USE_MID360_IMU=false
 ```
+
+編集後に `docker compose up -d` を実行します。自律移動では自己位置推定器も `localization:=emcl2` などに切り替えます。
 
 読み込む`.env`は2つあります。リポジトリルートの`.env`と`docker/raspberrypi/.env`です。
 後者は`provision.sh`が`ROS_DOMAIN_ID`と`BUILD_JOBS`を書いて生成します。
-同じキーが両方にある場合は**`docker/raspberrypi/.env`の値が優先**されます。
+同じキーが両方にある場合は `docker/raspberrypi/.env` の値が優先されます。
 `COMPOSE_FILE`だけはルート側でしか指定できません。
 
 `compose.original.yaml`のほうは`raspicat`サービスに`driver:=original`を渡し、
@@ -210,7 +211,7 @@ git -C src/value_iteration3 fetch origin && git -C src/value_iteration3 merge --
 ```
 
 `ros2`と`raspicat`は`restart: unless-stopped`でPiの再起動後も戻りますが、
-そのとき`workspace-build`は走らず、ボリューム内の前回の成果物を使います。
+そのとき `workspace-build` は走らず、ホストの `install/` にある前回の成果物を使います。
 C++やRustの変更は`docker compose up -d`を人手で通してください。
 `stop`したサービスは止まったままで、`down`した場合は次に`up`が必要です。
 
@@ -220,7 +221,7 @@ C++やRustの変更は`docker compose up -d`を人手で通してください。
 docker compose exec ros2 \
   /ros_entrypoint.sh ros2 topic list
 docker compose exec ros2 \
-  /ros_entrypoint.sh ros2 topic echo /scan_raw --once
+  /ros_entrypoint.sh ros2 topic echo /livox/lidar --once --field header.stamp
 docker compose exec ros2 \
   /ros_entrypoint.sh ros2 topic echo /odom --once
 ```

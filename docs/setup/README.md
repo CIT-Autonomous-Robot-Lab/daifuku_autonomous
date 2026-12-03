@@ -1,7 +1,6 @@
 # セットアップガイド
 
-Raspberry Pi CatとナビゲーションPCを同じROS 2ネットワークへ接続し、機体側
-（`robot.launch.py`）と自律移動側（`navigation.<場所>.launch.py`、`mapping.launch.py`）を起動できる状態にするまでの手順です。
+Raspberry Pi Cat と操作用 PC を ROS 2 ネットワークにつなぎ、機体・自律移動・地図作成の各 launch を起動できるようにします。
 
 ## 1. 実行環境を選ぶ
 
@@ -63,7 +62,7 @@ Docker Desktopや専用Ethernet接続の注意点は[ROS 2ネットワーク](ne
 
 ```bash
 ros2 topic list
-ros2 topic hz /scan_raw
+ros2 topic hz /livox/lidar   # Mid-360。2D LiDAR の場合は /scan_raw
 ros2 topic hz /odom
 ros2 run tf2_ros tf2_echo odom base_footprint
 ```

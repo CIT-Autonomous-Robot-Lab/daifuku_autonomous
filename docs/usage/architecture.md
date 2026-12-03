@@ -3,17 +3,17 @@
 ## システム構成
 
 ```text
-Raspberry Pi Cat                         Docker / ネイティブPC
+機体側（robot.launch.py）                自律移動・地図作成側
 ────────────────────                    ──────────────────────
 モータードライバ  ←─ /cmd_vel_mux ── twist_mux ←┬ /cmd_vel_smooth ← 経路追従
                                                 └ /cmd_vel_teleop ← 遠隔操作
-車輪オドメトリ    ─── /odom ─────────→ Nav2 / SLAM / 自己位置推定
-2D LiDAR ─ urg_node ─ /scan_raw ───────────────────┐
-Mid-360 ─ /livox/lidar ─ 3D→2D ─ スタンプ打ち直し ─┴→ 角度フィルタ → /scan
+車輪オドメトリ    ─── /odom ─────────→ 価値反復 / SLAM / 自己位置推定
+2D LiDAR ─ urg_node ─ /scan_raw ──────→ 角度フィルタ → /scan
+Mid-360 ─ /livox/lidar ───────────────→ 仰角フィルタ → 2D 投影 → /scan_raw → 中継 → /scan
 TF                ─── odom → base_footprint → センサーフレーム
 ```
 
-上の図は`use_mid360_imu:=false`のときの構成です。**既定は`true`**で、そのときは車輪入力が
+上の図は `use_mid360_imu:=false` の構成です。既定は `true` で、そのときは車輪入力が
 `/wheel/odom`に変わり、EKFが最終的な`/odom`と`odom -> base_footprint`を生成します。
 車輪オドメトリの配信先の変更とEKFの起動は、どちらも`robot.launch.py`が行うため、
 引数1つで同時に切り替わります。既定値は`.env`に1行で指定する環境変数`USE_MID360_IMU`
@@ -47,9 +47,9 @@ Mid-360はPi 5をgPTPマスターとしてPiの時計に合わせ、スタンプ
 | パッケージ | 持つもの |
 | --- | --- |
 | `daifuku_robot` | 駆動ドライバの起動、URDF、`twist_mux`、ゲームパッド（teleop）、LiDARドライバ、EKF、Mid-360 IMUの前処理 |
-| `daifuku_perception` | 点群（または生スキャン）を`/scan`に変える段。`scan_pipeline.launch.py`、仰角フィルタ、スタンプの打ち直し |
+| `daifuku_perception` | `scan_pipeline.launch.py`。仰角フィルタ、2D 投影、角度フィルタまたは中継で `/scan` を生成 |
 | `daifuku_localization` | 自己位置推定器（EMCL2 / EMCL3D / AMCL）の起動と leveling |
-| `daifuku_navigation` | 価値反復の計画・追従（`vi_planner`）、速度平滑化、計画用の map server。再利用用の`navigation.launch.py` |
+| `daifuku_navigation` | 価値反復の計画・追従、巡回と停止点の管理、停止領域ゲート、速度平滑化、計画用地図の配信 |
 | `daifuku_mapping` | SLAM Toolbox による地図作成。bringupから`include`し、自分から機体やスキャン生成を起動しない |
 | `daifuku_maps` | 地図（`maps/`）と順路（`waypoints/`） |
 | `daifuku_bringup` | 公開の合成launch（`robot.launch.py`、`navigation.<場所>.launch.py`、`mapping.launch.py`）、RViz設定（`rviz/`）、`system_monitor` |
@@ -129,10 +129,10 @@ TFと`/scan`が重なるので同時に立てません。**
 | パッケージ | ファイル | 役割 |
 | --- | --- | --- |
 | `daifuku_bringup` | `robot.launch.py` | **公開入口。** 機体ドライバとURDF、LiDAR、EKF。`driver:=original`（標準 / 自前実装 / [Pi 4](../setup/raspberry-pi-4.md)・[Pi 5](../setup/raspberry-pi-5.md)）または`driver:=raspimouse`（公式実装 / rtmouse入りのPi 4のみ） |
-| `daifuku_bringup` | `navigation.19f.launch.py`、`navigation.tsudanuma.launch.py`、`navigation.tsukuba2025.launch.py`、`navigation.tsukuba2026.launch.py` | **公開入口。** 場所を固定した自律移動。地図、自己位置推定、価値反復、`/scan`を作る段 |
+| `daifuku_bringup` | `navigation.<場所>.launch.py` | **公開入口。** `19f`、`tsudanuma`、`tsukuba2025`、`tsukuba2026`。津田沼のコスト地図実験には `tsudanuma_exp` を使用 |
 | `daifuku_bringup` | `mapping.launch.py` | **公開入口。** 地図作成。`overrides:=<場所>`（既定`none`） |
 | `daifuku_robot` | `robot_bringup.launch.py`、`lidar_bringup.launch.py`、`odom_fusion.launch.py` | 機体、LiDARドライバと取り付け位置の静的TF、車輪オドメトリとIMUのEKF融合 |
-| `daifuku_perception` | `scan_pipeline.launch.py` | 点群（または生スキャン）→仰角フィルタ→スキャン→打ち直し→角度フィルタ→`/scan` |
+| `daifuku_perception` | `scan_pipeline.launch.py` | 生データから `/scan` を生成。Mid-360 の取得時刻は打ち直さない |
 | `daifuku_navigation` | `navigation.launch.py` | 合成から使う再利用部品。**これ単体は公開の完全な構成ではありません** |
 | `daifuku_mapping` | `mapping.launch.py` | SLAM Toolbox。`daifuku_bringup`の`mapping.launch.py`が使う |
 
@@ -196,10 +196,10 @@ navigation / mapping / `scan_pipeline`のlaunchが`scan.py`の1つの表から
 
 ## 共有するNav2ユーティリティ
 
-地図配信の`nav2_map_server`、AMCL、速度平滑化の`nav2_velocity_smoother`、
-それらを管理する`nav2_lifecycle_manager`は残ります。BT、NavFn、DWB、
+固定サイトの通常起動では `vq_map_server` が 2D 地図を配信します。VTC と `autostart:=false` では `nav2_map_server` を使います。
+AMCL、`nav2_velocity_smoother`、`nav2_lifecycle_manager` も構成に応じて使います。BT、NavFn、DWB、
 コストマップ、Nav2のbehavior・waypoint followerは起動しません。
-既定の自律速度経路では、`stop_zone_gate` が `/cmd_vel_nav` を受けて
+既定の自律速度経路では `stop_zone_gate` が `/cmd_vel_nav` を受けて
 `/cmd_vel_gated` を smoother に渡します。`velocity_smoother:=false` では、
 ゲート、smoother、smoother 用マネージャは立ちません。
 
@@ -210,6 +210,8 @@ RVizの「Nav2 Goal」は使用できます。「Navigation 2」パネルは追�
 
 - `slam_toolbox`: `/scan`とオドメトリから地図を作成
 - `emcl2_ros2`: EMCL2自己位置推定
+- `emcl3d`: 点群地図による自己位置推定
+- `vq_map_server`: 2D 地図の配信と 3D 圧縮地図の照会
 - `value_iteration3`: Rust/rclrs製の広域・狭域価値反復プランナ
 - `livox_ros_driver2`: Mid-360ドライバ
 - `pointcloud_to_laserscan`: Mid-360点群の2D化

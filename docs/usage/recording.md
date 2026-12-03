@@ -39,9 +39,9 @@ bash tools/enter-shell.sh   # コンテナへ入る
 ros2 topic list
 ```
 
-LiDAR側のスタンプを疑うときは`/scan_raw`と`/livox/lidar`
-（[トラブルシューティング](troubleshooting.md#mid-360のスキャンが古すぎると拒否される)）、
-IMU融合を疑うときは`/livox/imu`と`/imu/mid360`も足します。どれも軽いトピックです。
+LiDAR のスタンプを調べるときは `/scan_raw` を加えます。投影前の点群まで必要なら
+`/livox/lidar` も短時間だけ記録してください。点群は容量が大きいので、長く録る場合は記録用 SSD を使います。
+IMU 融合を調べるときは `/livox/imu` と `/imu/mid360` を加えます。
 
 ## 記録する
 
@@ -108,20 +108,20 @@ docker compose cp ros2:/tmp/bags/run1 ./run1
 ros2 bag info run1
 ```
 
-`info`で**`/map`と`/tf_static`のcountが1以上**あることを確認してください。0なら記録側で
+`info` で `/map` と `/tf_static` の記録件数が 1 以上あることを確認してください。0 なら記録側で
 QoSが噛み合っておらず、そのbagからはTFツリーも地図も組み直せません。
 
 `log/` は Git の追跡対象外なので、bag 用のマウント追加は不要です。
 
 ## 再生する
 
-**実機が動作しているドメインで再生しないでください。** `raspicat`サービスは
-`restart: unless-stopped`で常に`/tf`・`/odom`・`/scan`を配信しています。同じドメインで
+**実機が動作しているドメインで再生しないでください。** `raspicat` は `/tf` と `/odom` を配信し、
+navigation または mapping が動いていれば `/scan` も配信されます。同じドメインで
 bagを再生すると、`odom→base_footprint`が二重配信になります。TFの各区間は
 配信元を1つにする必要があり、二重配信になると**気づかないうちに自己位置の推定だけが
 おかしくなります**。想定している流れは
 [`docker/dev/README.md`](../../docker/dev/README.md)にあるとおり「Piで録って開発環境で再生」です。
-Piで再生するなら先に`docker compose stop raspicat`するか、`ROS_DOMAIN_ID`を分けてください。
+Pi で再生する場合も、再生側と視聴側の `ROS_DOMAIN_ID` を実機側と分けてください。
 
 再生には**QoSの上書きが要ります**。`/map`と`/tf_static`はtransient_local（latch）ですが、
 `ros2 bag play`は既定でvolatileとして流すので、**あとから起動したRVizは地図も静的TFも
