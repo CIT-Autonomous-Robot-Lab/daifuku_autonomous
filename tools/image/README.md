@@ -27,8 +27,8 @@
 - Docker本体とcomposeプラグイン
 - rtmouseカーネルモジュール（コンテナからは`insmod`できない）
 - DDS向けのカーネルパラメータと、Fast DDSプロファイルの指定
-- スワップ（価値反復プランナがPi 4の4GBに収まらないことがある）
-- 時刻同期、ユーザーの所属グループ、本リポジトリの取得
+- スワップ（Pi 4はmicroSD上のファイル、Pi 5はLZ4のzram 2＋3 GiB）
+- 時刻同期、ユーザーの所属グループ、本リポジトリとGit LFSの地図の取得
 - Mid-360をPiの時計へ合わせるgPTPマスター（Pi 5のみ。`ptp/`、
   [時刻同期](../../docs/setup/lidar.md#時刻同期)）
 - 自動更新の停止（リリース更新と`unattended-upgrades`。走行中にカーネルやDockerが
@@ -142,7 +142,7 @@ docker compose up -d
 | `--wifi-ssid` / `--wifi-password` | なし | 保守用wlan0 |
 | `--ros-domain-id` | `90` | `ROS_DOMAIN_ID` |
 | `--build-jobs` | pi4は`1`、pi5は`2` | `docker compose build`の並列数 |
-| `--swap-mb` | pi4は`2048`、pi5は`0` | スワップファイル。`0`で作らない |
+| `--swap-mb` | pi4は`2048`、pi5は`0` | ディスク上のスワップファイル。`0`で作らない。Pi 5のzram容量とは別 |
 | `--no-rtmouse` / `--with-rtmouse` | pi4のみ有効 | rtmouseカーネルモジュールの導入 |
 | `--repo-url` / `--repo-ref` | `origin` / 手元のブランチ | Pi側で`git clone`するリポジトリ |
 | `--no-repo-archive` | 無効 | リポジトリのスナップショットを同梱しない |
@@ -190,6 +190,11 @@ python3 tools/image/create_image.py configure --model pi4 --boot-dir E:\ \
   `git clone`が成功し、gitの履歴付きのワークスペースになります
 - 失敗した場合はスナップショットの展開になります。**gitの履歴は付きません。**
   あとからgitの履歴が欲しくなったら、SSH鍵などを用意して手で入れ替えてください
+
+Gitの履歴がある場合、`provision.sh` は地図のPGMにGit LFSのポインタが残っていれば、
+地図のLFSデータを取得します。認証が通らない場合やスナップショットを展開した場合は、
+ログに出たPGMを同じリビジョンの実体ファイルで置き換えてから航法を起動してください。
+初回セットアップにはネットワークが必要ですが、取得済みの地図を読むための接続は不要です。
 
 同梱したくない場合は`--no-repo-archive`を付けます。
 
@@ -255,6 +260,12 @@ sudo bash tools/image/provision.sh
 sudo DAIFUKU_SWAP_MB=4096 DAIFUKU_WITH_RTMOUSE=0 bash tools/image/provision.sh
 ```
 
+Pi 5で `/etc/daifuku/provision.env` がない場合は、機種を明示します。
+
+```bash
+sudo DAIFUKU_MODEL=pi5 bash tools/image/provision.sh
+```
+
 各手順は失敗しても止まらず、最後に未了の一覧を出します。ログは
 `/var/log/daifuku-provision.log`に残ります。
 
@@ -277,7 +288,8 @@ Pi側
 |---|---|
 | `/etc/daifuku/provision.env` | `provision.sh`が読む設定値 |
 | `/etc/sysctl.d/60-ros2-dds.conf` | UDP受信バッファ16MB |
-| `/etc/sysctl.d/61-daifuku-swappiness.conf` | `vm.swappiness=10` |
+| `/etc/sysctl.d/61-daifuku-swappiness.conf` | ディスク上のスワップファイルを使う場合のみ `vm.swappiness=10` |
+| `/etc/systemd/zram-generator.conf.d/70-daifuku-pi5.conf` | Pi 5のzramスワップ（2＋3 GiB、LZ4、優先度100）。次回起動で有効 |
 | `/etc/linuxptp/livox-gptp-master.cfg` | Mid-360向けgPTPマスターの設定（Pi 5のみ） |
 | `/etc/systemd/system/livox-{phc2sys,ptp4l}.service` | eth0のPHCをシステム時計へ追従させ、gPTPで配る（Pi 5のみ） |
 | `~/daifuku_autonomous` | 本リポジトリ |

@@ -27,8 +27,9 @@ a Qt signal, and the slots do the widget work.  For the same reason every
 service and action call is asynchronous: a blocking spin inside a slot would
 freeze the GUI.
 
-*Stopping.*  raspicat_driver.yaml sets cmd_vel_timeout to 60 s, so a robot
-that is moving when the last cmd_vel arrives keeps moving for a minute.  The
+*Stopping.*  raspicat_driver.yaml sets cmd_vel_timeout to 1 s, so a robot
+that is moving when the last cmd_vel arrives keeps moving for a second, and
+the upstream driver (driver:=raspimouse) has no such timeout.  The
 panel must therefore publish a zero Twist itself on every exit path -- button
 release, key release, hide, plugin shutdown -- and it also stops on its own
 after HOLD_LIMIT even while a key is held.  See README.md.
@@ -291,7 +292,7 @@ class ControlPanelWidget(QWidget):
             pad_layout.setColumnStretch(column, 1)
 
         # Press and hold.  A click that only fired once would leave the robot
-        # driving until the driver's 60 s cmd_vel_timeout expired.
+        # driving until the driver's cmd_vel_timeout expired.
         directions = [
             ('▲', 0, 1, 1.0, 0.0),
             ('◀', 1, 0, 0.0, 1.0),

@@ -83,4 +83,4 @@ def test_installed_site_composes_its_maps_and_one_watcher(
         assert mask is not None
         assert mask.shade_at(-32.3, -35.028) == 1
         navigation = params.load(context.launch_configurations['params_file'])
-        assert navigation['vi_planner']['ros__parameters']['costmap_multiplier'] == 1.0
+        assert navigation['vi_planner']['ros__parameters']['costmap_multiplier'] == 3.0

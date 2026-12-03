@@ -112,7 +112,8 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
   再開するので、止めるときはパネルで取り消します。`twist_mux:=false` では
   `/cmd_vel_teleop` はドライバへ届きません。
 - teleop の発行側は終了時にゼロを送ります。自前ドライバは指令断でも
-  `cmd_vel_timeout`（60 秒）まで最後の指令を保持します。公式ドライバの指令断時の停止は未確認です。
+  `cmd_vel_timeout`（1 秒）まで最後の指令を保持します。公式ドライバの指令断時の停止は未確認です。
+  `twist_mux` は途切れてもゼロを出さないので、smoother が固まったときに機体を止めるのはこの猶予です。
 - Pi 5 は `driver:=original` を使います。rtmouse は動きません。Pi 4 でも
   rtmouse と自前ドライバは排他です。カーネルが GPIO/PWM の競合を検出できず、
   車輪が逆転し得るため、競合検出を回避して走らせません。
