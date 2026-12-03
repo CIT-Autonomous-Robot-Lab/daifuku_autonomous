@@ -226,12 +226,27 @@ def test_braking_into_higher_number_does_not_consume_it_before_resume(bus: GateB
     bus.expect_velocity((0.4, 0.3))
 
 
-def test_stop_stays_held_when_leaving_zone_before_resume(bus: GateBus) -> None:
+def test_outside_mask_passes_velocity_without_resume(bus: GateBus) -> None:
+    bus.position = 5.5
+    bus.expect_velocity((0.4, 0.3))
+
+    bus.position = 3.5
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.4, 0.3)}
+
+
+@pytest.mark.parametrize('exit_position', [3.5, 5.5], ids=['background', 'outside-mask'])
+def test_stop_stays_held_when_leaving_zone_before_resume(
+    bus: GateBus, exit_position: float,
+) -> None:
     bus.expect_velocity((0.4, 0.3))
     bus.position = 0.5
     bus.expect_velocity((0.0, 0.0))
-    bus.position = 3.5  # The robot left the zone while braking.
-    bus.expect_velocity((0.0, 0.0))
+    bus.position = exit_position  # The robot left the zone while braking.
+    bus.output.clear()
+    bus.ticks(6)
+    assert set(bus.output) == {(0.0, 0.0)}
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
 

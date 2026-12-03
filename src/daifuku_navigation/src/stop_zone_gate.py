@@ -27,7 +27,7 @@ from std_msgs.msg import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from daifuku_navigation_launch.stop_zone_state import StopZoneState
-from daifuku_navigation_launch.stop_zones import StopMask
+from daifuku_navigation_launch.stop_zones import BACKGROUND_SHADE, StopMask
 
 
 _ODOM_MAX_AGE_NS: Final = 1_000_000_000
@@ -95,7 +95,8 @@ class StopZoneGate(Node):
         age = now_ns - min(map_stamp, self._map_seen_ns)
         if map_stamp <= 0 or not 0 <= age <= _MAP_TF_MAX_AGE_NS:
             return None
-        return self._mask.shade_at(*_map_xy(odom.pose.pose.position, correction.transform))
+        shade = self._mask.shade_at(*_map_xy(odom.pose.pose.position, correction.transform))
+        return BACKGROUND_SHADE if shade is None else shade
 
     def _refresh(self) -> None:
         was_holding = self._state.holding
