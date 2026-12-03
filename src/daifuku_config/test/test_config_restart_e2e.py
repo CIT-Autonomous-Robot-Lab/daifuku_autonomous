@@ -19,8 +19,8 @@ import signal
 import subprocess
 
 import pytest
-import rclpy
 from rcl_interfaces.srv import GetParameters
+import rclpy
 
 
 @pytest.mark.skipif(
