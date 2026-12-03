@@ -14,6 +14,7 @@ Raspberry Pi Cat を ROS 2 Humble と standalone VI で自律移動させるワ�
 | 実機・LiDAR | [Pi 4](docs/setup/raspberry-pi-4.md)、[Pi 5](docs/setup/raspberry-pi-5.md)、[LiDAR](docs/setup/lidar.md) |
 | Docker | [Docker](docker/README.md) |
 | シミュレータ | [VTC ハーネス](simulator/README.md) |
+| E2E テスト | [E2E](tests/e2e/README.md) |
 | 駆動ドライバ | [raspicat_driver](src/raspicat_driver/README.md) |
 | 操作パネル | [daifuku_rqt](src/daifuku_rqt/README.md)、[操作](docs/usage/control-panel.md) |
 | ウェイポイント | [daifuku_waypoint_manager](src/daifuku_waypoint_manager/README.md) |

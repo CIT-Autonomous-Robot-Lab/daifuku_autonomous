@@ -1,0 +1,178 @@
+\documentclass[a4paper,11pt]{ltjsarticle}
+\usepackage[hmargin=14mm,vmargin=12mm]{geometry}
+\usepackage{xcolor}
+
+\definecolor{ink}{HTML}{233747}
+\definecolor{rulegray}{HTML}{BCC3C9}
+\pagestyle{empty}
+\linespread{0.94}
+\setlength{\parindent}{0pt}
+\newcommand{\checkbox}{\raisebox{.15ex}{\fboxsep=0pt\relax
+  \fbox{\rule{0pt}{2.5mm}\rule{2.5mm}{0pt}}}}
+\newenvironment{checklist}{\begin{list}{}{%
+  \setlength{\leftmargin}{19mm}\setlength{\labelsep}{1mm}%
+  \setlength{\labelwidth}{18mm}\setlength{\topsep}{0.6mm}%
+  \setlength{\itemsep}{0.5mm}\setlength{\parsep}{0pt}%
+  \setlength{\partopsep}{0pt}}}{\end{list}}
+\newcommand{\checkitem}[1]{\item[{\makebox[18mm][l]{\checkbox\hspace{2mm}\textsf{#1}}}]}
+\newcommand{\field}[2]{#1\,\rule[-.4ex]{#2}{.35pt}}
+\newcommand{\phase}[2]{\par\vspace{2.2mm}%
+  {\color{ink}\bfseries\large\textsf{#1}\enspace #2}\par\nobreak
+  {\color{rulegray}\hrule height .45pt}\nobreak\vspace{0.7mm}}
+\newcommand{\group}[2]{\par\vspace{0.8mm}%
+  {\color{ink}\bfseries\textsf{#1}\enspace #2}\par\nobreak}
+\newcommand{\ledrow}[3]{%
+  \put(7,#1){\color{rulegray}\rule[-1.4mm]{12mm}{2.8mm}}%
+  \put(9,#1){\color{red!78!black}\rule[-1.35mm]{8mm}{2.7mm}}%
+  \put(22,#1){\color{rulegray}\line(1,0){10}}%
+  \put(35,#1){\makebox(0,0)[l]{\textsf{\bfseries LED#2}\quad #3}}}
+
+\begin{document}
+{\color{ink}\small\ttfamily https://github.com/CIT-Autonomous-Robot-Lab/daifuku\_autonomous \hfill
+  \sffamily 1 / 2}\par\vspace{1mm}
+{\color{ink}\LARGE\bfseries 実機走行チェックリスト}\par\vspace{2.5mm}
+
+\field{日付・時刻}{39mm}\hfill
+\field{場所}{34mm}\hfill
+\field{機体}{28mm}\par\vspace{1.5mm}
+\field{オペレータ}{53mm}\hfill
+\field{安全管理責任者}{53mm}\par\vspace{2.5mm}
+
+\small
+\phase{1}{起動前：安全確認}
+\group{1.1}{周囲と機体の安全確認}
+\begin{checklist}
+  \checkitem{1.1.1} 走行区域に人や障害物がいないことを確認する。
+  \checkitem{1.1.2} 機体に異常がないか確認する。
+  \checkitem{1.1.3} 安全管理責任者は機体を見ながら緊急停止を操作できる位置につく。
+\end{checklist}
+\group{1.2}{バッテリー}
+\begin{checklist}
+  \checkitem{1.2.1} バッテリーの残量が走行に十分か確認する。
+  \checkitem{1.2.2} バッテリーが動かないように固定する。
+\end{checklist}
+\group{1.3}{接続チェック（電源）}
+\begin{checklist}
+  \checkitem{1.3.1} バッテリーの電源コネクタの接続を確認する。
+  \checkitem{1.3.2} Mid-360 の電源コネクタの接続を確認する。
+\end{checklist}
+\group{1.4}{接続チェック（LAN）}
+\begin{checklist}
+  \checkitem{1.4.1} Raspberry Pi の LAN ケーブルの接続を確認する。
+  \checkitem{1.4.2} Mid-360 の LAN ケーブルの接続を確認する。
+  \checkitem{1.4.3} （任意）PC の LAN ケーブルの接続を確認する。
+\end{checklist}
+\group{1.5}{接続チェック（ゲームパッド）}
+\begin{checklist}
+  \checkitem{1.5.1} 無線ゲームパッドを使う場合は電池残量を確認する。
+  \checkitem{1.5.2} ゲームパッドを XInput モードにする。
+  \checkitem{1.5.3} ゲームパッドの接続を確認する。
+  \checkitem{1.5.4} F710 の MODE ランプが消えていることを確認する。
+\end{checklist}
+\group{1.6}{接続チェック（Raspberry Pi）}
+\begin{checklist}
+  \checkitem{1.6.1} 記録用 SSD が接続されていることを確認する。
+\end{checklist}
+\vspace{0.8mm}
+\begin{checklist}
+  \checkitem{1.7} （任意）緊急停止ボタンが押されていることを確認する。
+\end{checklist}
+\phase{2}{実機の起動}
+\begin{checklist}
+  \checkitem{2.1} Raspberry Pi Cat の電源スイッチを入れる。
+  \checkitem{2.2} バッテリーの電源ボタンを押す。
+  \checkitem{2.3} Raspberry Pi Cat の MD の電源ランプが点灯していることを確認する。
+  \checkitem{2.4} モーターの駆動音や振動で、Mid-360 の電源が入っていることを確認する。
+  \checkitem{2.5} 機体を動かさず、一番上の LED が点灯するまで待つ。
+\end{checklist}
+
+\phase{3}{走行前：ナビゲーションと順路}
+\begin{checklist}
+  \checkitem{3.1} 手元の PC でワークスペースを事前にビルドする。
+  \checkitem{3.2} PC で \texttt{ssh ubuntu@192.168.1.50} を実行する。
+  \checkitem{3.3} （任意）実機と PC でほぼ同時に \texttt{date -u} を実行し、表示された時刻を比べる。
+  \checkitem{3.4} SSH 先のホームディレクトリで \texttt{./run.sh サイト名} を実行し、ナビゲーションスタックを起動する。\\
+    {\footnotesize tmux の左ペイン：ナビゲーションスタック、右ペイン：rosbag}
+\end{checklist}
+\group{3.5}{手元の PC での RViz 起動と初期姿勢の設定}
+\begin{checklist}
+  \checkitem{3.5.1} 手元の PC の別端末でリポジトリのルートに移動する。
+  \checkitem{3.5.2} 同じ端末で \texttt{source install/local\_setup.bash} を実行し、ビルド結果を読み込む。
+  \checkitem{3.5.3} 同じ端末で \texttt{rviz2 -d src/daifuku\_bringup/rviz/navigation.rviz} を実行する。
+  \checkitem{3.5.4} RViz の \textsf{2D Pose Estimate} を選び、地図上で実機の位置から実機が向いている方向へドラッグする。
+\end{checklist}
+\group{3.6}{順路（巡回する場合）}
+\begin{checklist}
+  \checkitem{3.6.1} RViz の \textsf{WaypointManagerPanel} で \textsf{Load YAML} を押し、走行場所の順路 YAML を選ぶ。
+  \checkitem{3.6.2} RViz の \textsf{Map (navigation)}（\texttt{/map}）でウェイポイントの順番を確認する。
+\end{checklist}
+
+\newpage
+{\color{ink}\small\ttfamily https://github.com/CIT-Autonomous-Robot-Lab/daifuku\_autonomous \hfill
+  \sffamily 2 / 2}\par\vspace{1mm}
+{\color{ink}\Large\bfseries 実機走行チェックリスト}\par
+\field{日付・時刻}{39mm}\hfill
+\field{場所}{34mm}\hfill
+\field{機体}{28mm}\par\vspace{1mm}
+
+\phase{4}{走行開始と監視}
+\group{4.1}{走行開始}
+\begin{checklist}
+  \checkitem{4.1.1} 周囲の安全をもう一度確認する。
+  \checkitem{4.1.2} 手動モードが切れていることを確認する（ゲームパッド使用時は LED0 が消灯）。
+  \checkitem{4.1.3} 緊急停止ボタンを押した場合は解除する。
+  \checkitem{4.1.4} モーター電源を入れる。
+  \checkitem{4.1.5} 巡回する場合は RViz の \textsf{WaypointManagerPanel} で \textsf{Start} を押す。
+  \checkitem{4.1.6} 単発移動の場合は RViz の \textsf{Nav2 Goal} で地図上のゴールを指定する。
+\end{checklist}
+\group{4.2}{走行中}
+\begin{checklist}
+  \checkitem{4.2.1} ウェイポイントの停止点で機体が止まったことを確認する。
+  \checkitem{4.2.2} 停止領域で機体が止まったことを確認する。
+  \checkitem{4.2.3} 進行先の安全を確認する。
+  \checkitem{4.2.4} ゲームパッドの B ボタンで再開する（ウェイポイントの停止点では RViz の \textsf{WaypointManagerPanel} の \textsf{Resume} でも可）。
+\end{checklist}
+人の侵入、経路逸脱、自己位置の飛び、意図しない動きがあれば走行を中止する。
+
+\phase{5}{中止・終了}
+危険時は RViz で取り消す前に、機体の緊急停止ボタンを押す。
+\begin{checklist}
+  \checkitem{5.1} RViz の \textsf{WaypointManagerPanel} で \textsf{Cancel} を押し、巡回やゴールを取り消す。
+  \checkitem{5.2} モーター電源を切る。
+  \checkitem{5.3} 機体が止まったことを確認する。
+  \checkitem{5.4} モーター電源が切れたことを確認する（自前ドライバでは LED1 が消灯）。
+  \checkitem{5.5} tmux の右ペインで \texttt{Ctrl+C} を1回押して rosbag の記録を止める。
+  \checkitem{5.6} bag の保存先を確認する。
+  \checkitem{5.7} bag を保存した側の端末で \texttt{ros2 bag info 保存先} を実行し、記録内容を確認する。
+\end{checklist}
+
+\vspace{2mm}
+結果：\checkbox\,完走\quad \checkbox\,中止\quad \checkbox\,未走行\hfill
+\field{bag 名・保存先}{64mm}\par\vspace{2.5mm}
+\field{異常の時刻・場所・状況}{125mm}\par\vspace{3.5mm}
+\rule{\linewidth}{.35pt}\par\vspace{3.5mm}
+\rule{\linewidth}{.35pt}\par
+
+\phase{付録A}{新規PCの設定（初回だけ）}
+\begin{checklist}
+  \checkitem{A.1} PC の \verb|~/.bashrc| に \verb|export ROS_DOMAIN_ID=90| を書く（90 は実機が90の場合）。
+  \checkitem{A.2} 新しい端末で \verb|echo "$ROS_DOMAIN_ID"| を実行し、実機と数字が同じか確認する。
+  \checkitem{A.3} その端末で 3.5.1～3.5.3 の RViz 起動手順を行う。
+\end{checklist}
+
+\phase{付録B}{操作基板の LED}
+{\setlength{\unitlength}{1mm}%
+\begin{picture}(120,55)
+  \put(13,51){\makebox(0,0){\footnotesize 電源スイッチ側}}
+  \put(0,2){\color{ink}\rule{26mm}{45mm}}
+  \put(3,5){\color{rulegray}\circle*{1.6}}
+  \put(23,5){\color{rulegray}\circle*{1.6}}
+  \put(3,44){\color{rulegray}\circle*{1.6}}
+  \put(23,44){\color{rulegray}\circle*{1.6}}
+  \put(35,48){\makebox(0,0)[l]{\footnotesize 点灯しているとき}}
+  \ledrow{38}{3}{ゲームパッドの信号を受信中}
+  \ledrow{29}{2}{ナビゲーションのゴールを実行中}
+  \ledrow{20}{1}{モーター電源が入っている（自前ドライバ）}
+  \ledrow{11}{0}{手動モードに入っている}
+\end{picture}}\par
+\end{document}
