@@ -24,7 +24,7 @@ import unittest
 
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from launch import LaunchDescription
 from launch.actions import ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -41,7 +41,10 @@ from rclpy.action import ActionClient
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
+from sensor_msgs.msg import Joy, LaserScan
+from std_msgs.msg import Float32, Int16
 from tf2_ros import Buffer, TransformListener
+import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -60,11 +63,17 @@ GOAL = (8.5, 1.5)
 MAX_GOAL_PATH_M = 15.0
 # 取り消しの試験で走らせる先。ゴール到達後の位置から仕切りの向こうへ戻る。
 CANCEL_GOAL = (1.0, 2.5)
+# GOAL の近くの柱 (x 9.0〜9.6, y 3.2〜3.6) の手前と、その中心。推定だけを柱の中へ飛ばす。
+PILLAR_STAGE = (9.3, 2.6)
+PILLAR_INSIDE = (9.3, 3.4)
 # 止まった後、再び動き出さないことを見る時間。
 HOLD_STOPPED_S = 1.0
-# 入力の途絶やノードの停止から機体が止まるまでの上限。姿勢の鮮度上限 (emcl2 で 0.5 s) と
-# smoother の velocity_timeout (1.0 s) に減速の余裕を足した値。手元の実測は 0.7〜1.1 s。
+# 入力の途絶やノードの停止から機体が止まるまでの上限。姿勢の鮮度上限 (emcl2 で 0.5 s)、
+# smoother の velocity_timeout (1.0 s)、ドライバの cmd_vel_timeout (1.0 s) に余裕を足した値。
+# 手元の実測は 0.7〜1.1 s。
 MAX_STOP_S = 2.0
+# 実機の自前ドライバの設定。偽ロボットも同じ猶予で指令断を止める。
+DRIVER_YAML = HERE.parents[1] / 'src/daifuku_config/robot/robot/raspicat_driver.yaml'
 # generate_test_description が書いた地図。テストは同じプロセスで走る。
 MAP_YAML: Path | None = None
 
@@ -97,10 +106,18 @@ def generate_test_description():
         )],
         remappings=[('cmd_vel_out', 'cmd_vel_mux')],
     )
+    # 実機と同じ設定のゲームパッド操作。/joy はテストが出す。LED の出し先は無い。
+    teleop = Node(
+        package='daifuku_robot', executable='joy_teleop.py', name='joy_teleop', output='screen',
+        parameters=[os.path.join(
+            get_package_share_directory('daifuku_config'), 'robot', 'robot', 'joy_teleop.yaml',
+        ), {'leds': False}],
+    )
     robot = ExecuteProcess(
         cmd=[sys.executable, str(HERE / 'fake_robot.py'), '--ros-args',
              '-p', f'map_yaml:={map_yaml}',
-             '-p', f'x:={START[0]}', '-p', f'y:={START[1]}', '-p', f'yaw:={START[2]}'],
+             '-p', f'x:={START[0]}', '-p', f'y:={START[1]}', '-p', f'yaw:={START[2]}',
+             '-p', f'cmd_vel_timeout:={driver_cmd_vel_timeout()}'],
         name='e2e_fake_robot', output='screen',
     )
     return LaunchDescription([
@@ -108,9 +125,15 @@ def generate_test_description():
         SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
         robot,
         twist_mux,
+        teleop,
         navigation,
         launch_testing.actions.ReadyToTest(),
     ])
+
+
+def driver_cmd_vel_timeout() -> float:
+    driver = yaml.safe_load(DRIVER_YAML.read_text())['raspicat_driver']['ros__parameters']
+    return float(driver['cmd_vel_timeout'])
 
 
 def descendant_pids(executable: str) -> list[int]:
@@ -163,6 +186,9 @@ class TestNavigationEndToEnd(unittest.TestCase):
         cls.last_position: tuple[float, float] | None = None
         cls.maps: list[OccupancyGrid] = []
         cls.node.create_subscription(Odometry, 'e2e/ground_truth', cls._on_truth, 10)
+        # ドライバへ届いた最後の指令。
+        cls.last_command: Twist | None = None
+        cls.node.create_subscription(Twist, 'cmd_vel_mux', cls._on_command, 10)
         cls.node.create_subscription(
             OccupancyGrid, 'map', cls.maps.append,
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
@@ -172,6 +198,17 @@ class TestNavigationEndToEnd(unittest.TestCase):
         cls.initial_pose = cls.node.create_publisher(
             PoseWithCovarianceStamped, 'initialpose', 1,
         )
+        cls.joy = cls.node.create_publisher(Joy, 'joy', 10)
+        cls.teleop_commands: list[Twist] = []
+        cls.node.create_subscription(Twist, 'cmd_vel_teleop', cls.teleop_commands.append, 10)
+        cls.tones: list[int] = []
+        cls.node.create_subscription(Int16, 'buzzer', lambda msg: cls.tones.append(msg.data), 10)
+        cls.alpha_samples: list[float] = []
+        cls.node.create_subscription(Float32, 'alpha', lambda msg: cls.alpha_samples.append(
+            msg.data,
+        ), 10)
+        cls.max_scan_age = 0.0
+        cls.node.create_subscription(LaserScan, 'scan_raw', cls._on_scan, 10)
         cls.faults = cls.node.create_client(SetParameters, 'e2e_fake_robot/set_parameters')
         cls.navigate = ActionClient(cls.node, NavigateToPose, 'navigate_to_pose')
         cls.waypoints = ActionClient(cls.node, FollowWaypoints, 'follow_waypoints')
@@ -180,6 +217,15 @@ class TestNavigationEndToEnd(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.node.destroy_node()
         rclpy.shutdown()
+
+    @classmethod
+    def _on_command(cls, msg: Twist) -> None:
+        cls.last_command = msg
+
+    @classmethod
+    def _on_scan(cls, msg: LaserScan) -> None:
+        age = cls.node.get_clock().now().nanoseconds - Time.from_msg(msg.header.stamp).nanoseconds
+        cls.max_scan_age = max(cls.max_scan_age, age / 1e9)
 
     @classmethod
     def _on_truth(cls, msg: Odometry) -> None:
@@ -249,6 +295,10 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assert_no_collision()
         self.assert_stays_stopped('after arrival')
 
+    def setUp(self) -> None:
+        # 衝突はそのテストの失敗にし、後続のテストへ持ち越さない。
+        type(self).collision = None
+
     def assert_no_collision(self) -> None:
         self.assertIsNone(self.collision, 'robot footprint overlapped a wall at (x, y, yaw)')
 
@@ -270,6 +320,31 @@ class TestNavigationEndToEnd(unittest.TestCase):
             return None
         t = edge.transform
         return t.translation.x, t.translation.y, yaw_of(t.rotation)
+
+    def localization_error(self) -> tuple[float, float] | None:
+        """推定と真値の (位置の差 [m], 向きの差 [rad])。TF が引けなければ None."""
+        estimate = self.estimated_pose()
+        if estimate is None:
+            return None
+        truth = self.truth.pose.pose
+        return (
+            math.hypot(estimate[0] - truth.position.x, estimate[1] - truth.position.y),
+            angle_diff(estimate[2], yaw_of(truth.orientation)),
+        )
+
+    def estimate_blocked(self) -> bool | None:
+        """推定位置のセルが地図で占有なら True。TF が引けなければ None."""
+        estimate = self.estimated_pose()
+        if estimate is None:
+            return None
+        i = math.floor((estimate[0] - self.grid.origin[0]) / self.grid.resolution)
+        j = math.floor((estimate[1] - self.grid.origin[1]) / self.grid.resolution)
+        return bool(self.grid.occupied[j, i])
+
+    def localized(self) -> bool:
+        error = self.localization_error()
+        return (error is not None and error[0] < LOCALIZATION_TOLERANCE_M
+                and error[1] < LOCALIZATION_TOLERANCE_RAD)
 
     def goal(self, x: float, y: float) -> NavigateToPose.Goal:
         goal = NavigateToPose.Goal()
@@ -304,16 +379,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.initial_pose.publish(seed)
 
         # Then: 推定 map→base_footprint が真値に一致する。
-        def converged() -> bool:
-            estimate = self.estimated_pose()
-            if estimate is None:
-                return False
-            truth = self.truth.pose.pose
-            error = math.hypot(estimate[0] - truth.position.x, estimate[1] - truth.position.y)
-            heading = angle_diff(estimate[2], yaw_of(truth.orientation))
-            return error < LOCALIZATION_TOLERANCE_M and heading < LOCALIZATION_TOLERANCE_RAD
-
-        self.spin_until(converged, 30, 'localization convergence')
+        self.spin_until(self.localized, 30, 'localization convergence')
 
     def test_03_reaches_goal_around_partition(self):
         # When: 仕切りの向こうへ単発ゴールを送る。
@@ -336,10 +402,15 @@ class TestNavigationEndToEnd(unittest.TestCase):
         # When: 取り消す。
         self.wait_future(handle.cancel_goal_async(), 10, 'cancel response')
 
-        # Then: 取り消しとして終わり、止まり続ける。偽ロボットは最後の指令を保持するので、
-        # 計画側がゼロを送らない限り止まらない。
+        # Then: 取り消しとして終わり、計画側がゼロを送って止まり続ける。
+        # ドライバの猶予切れで止まったのを取り消しと取り違えないよう、最後の指令を見る。
         result = self.wait_future(handle.get_result_async(), 10, 'cancel result')
         self.assertEqual(result.status, GoalStatus.STATUS_CANCELED)
+        self.spin_until(
+            lambda: self.last_command is not None
+            and abs(self.last_command.linear.x) + abs(self.last_command.angular.z) == 0.0,
+            3, 'zero command after cancel',
+        )
         self.assert_stays_stopped('after cancel')
         self.assert_no_collision()
 
@@ -362,8 +433,11 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assert_arrives(handle, GOAL)
 
     def test_07_slightly_late_scans_reach_goal(self):
-        self.inject(fault_scan_age=0.2)
+        # emcl2 は古い取得時刻にも最新の odom を使うため、短い配信遅延の範囲で試す。
+        type(self).max_scan_age = 0.0
+        self.inject(fault_scan_jitter=0.08)
         self.assert_arrives(self.start_driving(CANCEL_GOAL), CANCEL_GOAL)
+        self.assertGreaterEqual(self.max_scan_age, 0.04, 'expected delayed scan deliveries')
 
     def test_08_odometry_dropout_stops_then_recovers(self):
         handle = self.start_driving(GOAL)
@@ -397,6 +471,71 @@ class TestNavigationEndToEnd(unittest.TestCase):
         self.assert_stops('after velocity_smoother hangs')
         self.resume()
         self.assert_arrives(handle, CANCEL_GOAL)
+
+    def test_14_kidnapped_robot_relocalizes(self):
+        # オドメトリには出さずに真値だけをずらし、現在の設定で膨張リセットが起きるか見る。
+        config = Path(get_package_share_directory('daifuku_config')) / 'localization/emcl2.yaml'
+        threshold = yaml.safe_load(config.read_text())['emcl2']['ros__parameters'][
+            'alpha_threshold'
+        ]
+        self.spin_until(self.localized, 5, 'localization before displacement')
+        before_x = self.truth.pose.pose.position.x
+        self.inject(fault_shift=[0.6, 0.0, 0.0])
+        self.alpha_samples.clear()
+        self.spin_until(
+            lambda: self.truth.pose.pose.position.x > before_x + 0.5
+            and any(alpha < threshold for alpha in self.alpha_samples),
+            5, 'displacement and expansion reset',
+        )
+        self.spin_until(self.localized, 5, 'localization recovery after expansion reset')
+        self.assert_stays_stopped('after expansion reset')
+        self.assert_arrives(self.start_driving(GOAL), GOAL)
+
+    def test_15_pose_jump_into_obstacle_recovers(self):
+        # 柱の手前に止め、推定だけを柱の中へ飛ばしてからゴールを送る。
+        self.assert_arrives(self.start_driving(PILLAR_STAGE), PILLAR_STAGE)
+        seed = PoseWithCovarianceStamped()
+        seed.header.frame_id = 'map'
+        seed.pose.pose.position.x, seed.pose.pose.position.y = PILLAR_INSIDE
+        seed.pose.pose.orientation = self.truth.pose.pose.orientation
+        seed.pose.covariance[0] = seed.pose.covariance[7] = 0.01
+        seed.pose.covariance[35] = 0.01
+        self.initial_pose.publish(seed)
+        self.spin_until(lambda: self.estimate_blocked() is True, 5, 'estimate inside the pillar')
+        type(self).path_length = 0.0
+        handle = self.wait_future(
+            self.navigate.send_goal_async(self.goal(*CANCEL_GOAL)), 30, 'goal acceptance',
+        )
+        self.assertTrue(handle.accepted)
+        self.spin_until(lambda: self.estimate_blocked() is False, 10, 'estimate leaves the pillar')
+        self.spin_until(self.localized, 15, 'localization recovery after pose jump')
+        self.assert_arrives(handle, CANCEL_GOAL)
+
+    def test_16_teleop_works_without_lidar(self):
+        # Given: テレオペを始める前から LiDAR を模したスキャンを止める。
+        self.inject(fault_scan_drop=True)
+        joy = Joy(axes=[0.0] * 6, buttons=[0] * 15)
+        timer = self.node.create_timer(0.05, lambda: self.joy.publish(joy))
+        self.addCleanup(self.node.destroy_timer, timer)
+        # When: START を長押しして teleop に入り、左スティックを左へ倒す (その場で左旋回)。
+        joy.buttons[6] = 1
+        self.teleop_commands.clear()
+        self.spin_until(lambda: bool(self.teleop_commands), 5, 'teleop mode')
+        joy.buttons[6] = 0
+        joy.axes[0] = 1.0
+        # Then: 指令が twist_mux を通ってドライバに届き、機体が回る。
+        self.spin_until(lambda: self.truth.twist.twist.angular.z > 0.3, 5, 'teleop turn')
+        # 倒すのをやめれば止まる。
+        joy.axes[0] = 0.0
+        self.assert_stops('after releasing the stick')
+        self.assert_stays_stopped('after releasing the stick')
+        # START をもう一度長押しして teleop を切る (後続の試験を自律側へ戻す)。
+        # 切れたときの旋律は 1976 Hz から始まる (src/joy_buttons.py の TUNE_*)。
+        joy.buttons[6] = 1
+        self.tones.clear()
+        self.spin_until(lambda: 1976 in self.tones, 5, 'teleop off')
+        joy.buttons[6] = 0
+        self.assert_no_collision()
 
 
 @launch_testing.post_shutdown_test()
