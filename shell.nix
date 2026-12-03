@@ -83,6 +83,8 @@ pkgs.mkShell ({
     pkgs.pkg-config
     pkgs.llvmPackages.libclang
     (pkgs.rosPackages.humble.buildEnv {
+      # ros2 launch でも、ワークスペースでビルドした joy を優先する。
+      underlay = true;
       paths = with pkgs.rosPackages.humble; [
         (pkgs.lib.hiPrio launchTesting)
         pkgs.python3Packages.pillow

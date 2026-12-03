@@ -26,6 +26,7 @@ src/vq_map_server/
 src/raspicat_description/
 src/raspicat_ros/
 src/raspimouse2/
+src/joy/
 
 .env
 
