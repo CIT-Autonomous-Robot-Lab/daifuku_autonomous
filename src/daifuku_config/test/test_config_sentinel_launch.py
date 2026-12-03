@@ -33,6 +33,8 @@ launch_testing の統合テスト (`colcon test` が拾う。実機も Docker �
 純粋関数として下で確かめる。
 """
 
+import os
+import signal
 import unittest
 
 from daifuku_config import params
@@ -87,16 +89,31 @@ def generate_test_description():
             'odom_grace_sec': 0.0,
         }],
     )
+    stationary_sentinel = Node(
+        package='daifuku_config',
+        executable='config_sentinel',
+        name='config_sentinel_signal_test',
+        output='screen',
+        parameters=[{
+            'package': PACKAGE,
+            'config_root': params.config_root(PACKAGE),
+            'site': params.read_site_file(params.site_file()),
+            'digest': 'stale',
+            'action': 'warn',
+            'poll_period': 0.05,
+        }],
+    )
     return (
         launch.LaunchDescription([
             SetEnvironmentVariable('ROS_DOMAIN_ID', TEST_DOMAIN_ID),
             SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
             sentinel,
+            stationary_sentinel,
             # 見張りが終わっても launch を畳ませない番人 (上の docstring)。
             launch_testing.util.KeepAliveProc(),
             launch_testing.actions.ReadyToTest(),
         ]),
-        {'sentinel': sentinel},
+        {'sentinel': sentinel, 'stationary_sentinel': stationary_sentinel},
     )
 
 
@@ -104,6 +121,12 @@ class TestSentinelNoticesTheChange(unittest.TestCase):
 
     def test_sentinel_gives_up(self, proc_info, sentinel):
         proc_info.assertWaitForShutdown(process=sentinel, timeout=30)
+
+    def test_sigterm_during_normal_watch(self, proc_info, proc_output, stationary_sentinel):
+        proc_output.assertWaitFor('action:=warn', process=stationary_sentinel, timeout=10)
+        os.kill(proc_info[stationary_sentinel].pid, signal.SIGTERM)
+        proc_info.assertWaitForShutdown(process=stationary_sentinel, timeout=5)
+        self.assertEqual(proc_info[stationary_sentinel].returncode, 0)
 
 
 @launch_testing.post_shutdown_test()
