@@ -27,7 +27,7 @@ raspicat_driver:
     steps_per_revolution      : 447.0   # 既定 同左: 車輪 1 回転あたりの指令パルス数 (実測)。cmd_vel → 周波数専用
     odom_hz                   : 50.0    # 既定 50.0 [Hz]: odom と TF を出す周期。raspimouse の 100 から半減 (I2C の占有率を下げる)
     initial_motor_power       : false   # 既定 false: 起動時にモータ電源を入れるか
-    cmd_vel_timeout           : 60.0    # 既定 60.0 [s]: cmd_vel が途切れたらモータを止めるまでの猶予
+    cmd_vel_timeout           : 1.0     # 既定 1.0 [s]: cmd_vel が途切れたらモータを止めるまでの猶予
     publish_tf                : true    # 既定 true: odom -> base_footprint TF を出すか。EKF に出させるなら false
     odom_frame_id             : "odom"  # 既定 odom: odom の親フレーム
     odom_child_frame_id       : "base_footprint"  # 既定 base_footprint: odom の子フレーム
