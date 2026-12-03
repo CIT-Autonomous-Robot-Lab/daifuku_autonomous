@@ -44,6 +44,14 @@ jobs:
             -e BUILD_JOBS=2 -e MAKEFLAGS=-j2 -e CARGO_BUILD_JOBS=2 \
             -v "$GITHUB_WORKSPACE:/opt/ros_ws" \
             daifuku-autonomous:humble build-workspace
+      - name: ワークスペース版joyのSDL初期化順を検査する
+        run: |
+          docker run --rm --network none \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e ROS_HOME=/tmp/ros -e ROS_LOG_DIR=/tmp/ros/log \
+            -v "$GITHUB_WORKSPACE:/opt/ros_ws:ro" \
+            daifuku-autonomous:humble \
+            bash docker/raspberrypi/tests/check_joy_startup.sh /opt/ros_ws/install
       - name: 実機のビルドサービスでワークスペース内の ROS メッセージをリンクする
         run: |
           docker compose \
@@ -102,7 +110,7 @@ jobs:
           tags: daifuku-autonomous:ci-vulkan
           cache-from: type=gha,scope=raspberrypi-vulkan-arm64
           cache-to: type=gha,scope=raspberrypi-vulkan-arm64,mode=max
-      - name: 固定したEMCL3DをVulkan有効でコンパイルする
+      - name: 固定したEMCL3Dとjoyをビルドする
         run: |
           docker image inspect daifuku-autonomous:ci-vulkan --format 'Image bytes={{.Size}}'
           docker run --rm --entrypoint bash \
@@ -111,10 +119,11 @@ jobs:
               set -eo pipefail
               source /opt/ros/humble/setup.bash
               vcs import . < daifuku_autonomous.repos
-              colcon build --packages-up-to emcl3d --parallel-workers 2 \
+              colcon build --packages-up-to emcl3d joy --parallel-workers 2 \
                 --cmake-args -DCMAKE_BUILD_TYPE=Release \
                 -DEMCL3D_ENABLE_VULKAN=ON -DBUILD_TESTING=OFF
               test -x install/emcl3d/lib/emcl3d/emcl3d_node
               source install/setup.bash
               ldd install/emcl3d/lib/emcl3d/emcl3d_node | grep libvulkan
+              bash docker/raspberrypi/tests/check_joy_startup.sh /opt/ros_ws/install/joy
             '

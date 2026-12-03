@@ -31,3 +31,7 @@ repositories:
     type: git
     url: https://github.com/CIT-Autonomous-Robot-Lab/raspimouse2.git
     version: 2bac95b37d32ea28e8db5c83e2b70b8c46f14d79
+  src/joy:
+    type: git
+    url: https://github.com/NOPLAB/joy.git
+    version: cb987cbae0cde25eb30636f4ba0486562116cde9
