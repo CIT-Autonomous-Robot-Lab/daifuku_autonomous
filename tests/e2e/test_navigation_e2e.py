@@ -353,14 +353,36 @@ class NavigationProbe(unittest.TestCase):
     def assert_no_collision(self) -> None:
         self.assertIsNone(self.collision, 'robot footprint overlapped a wall at (x, y, yaw)')
 
-    def assert_stays_stopped(self, what: str) -> None:
-        self.spin_until(self.truth_stopped, 3, f'stop {what}')
-        stopped_at = time.monotonic()
-        while time.monotonic() - stopped_at < HOLD_STOPPED_S:
-            rclpy.spin_once(self.node, timeout_sec=0.1)
+    def assert_stays_stopped(
+        self, what: str, check_sample: Callable[[Odometry], None] | None = None,
+    ) -> None:
+        def stamp() -> int:
+            truth = self.truth
+            return Time.from_msg(truth.header.stamp).nanoseconds if truth is not None else 0
+
+        self.spin_until(
+            lambda: self.truth is not None and self.truth_stopped(), 3, f'stop {what}',
+        )
+        previous = stamp()
+        self.spin_until(lambda: stamp() > previous, 1, f'fresh ground truth during stop {what}')
+        first = previous = stamp()
+        started = time.monotonic()
+        while True:
+            truth = self.truth
+            assert truth is not None
             self.assertTrue(
                 self.truth_stopped(), f'robot moved again {what}: {self.truth_speed()}',
             )
+            if check_sample is not None:
+                check_sample(truth)
+            elapsed = time.monotonic() - started
+            if previous - first >= HOLD_STOPPED_S * 1e9 and elapsed >= HOLD_STOPPED_S:
+                return
+            self.spin_until(
+                lambda: stamp() > previous, min(1.0, 5.0 - elapsed),
+                f'fresh ground truth during stop {what}',
+            )
+            previous = stamp()
 
     def truth_stopped(self) -> bool:
         if GAZEBO:

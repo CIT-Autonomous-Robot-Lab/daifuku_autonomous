@@ -18,6 +18,7 @@ import tempfile
 from geometry_msgs.msg import Twist
 from launch import LaunchDescription
 import launch_testing
+from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 from std_msgs.msg import Empty
@@ -64,13 +65,12 @@ class TestStopZone(suite.NavigationProbe):
         handle = self.start_driving(TARGET)
         result = handle.get_result_async()
         self.spin_until(lambda: bool(stops), 60, 'stop-zone standstill notification')
-        assert self.truth is not None
-        x = self.truth.pose.pose.position.x
-        self.assertGreaterEqual(x, ZONE_X[0] - suite.LOCALIZATION_TOLERANCE_M)
-        self.assertLess(x, ZONE_X[1])
+        def assert_inside_zone(truth: Odometry) -> None:
+            x = truth.pose.pose.position.x
+            self.assertTrue(ZONE_X[0] <= x < ZONE_X[1], f'true center x={x:.3f} outside zone')
 
         commands.clear()
-        self.assert_stays_stopped('in stop zone before resume')
+        self.assert_stays_stopped('in stop zone before resume', assert_inside_zone)
         self.assertTrue(commands, 'no gated commands while holding')
         self.assertTrue(all(cmd == Twist() for cmd in commands), 'gate sent nonzero velocity')
         self.assertFalse(result.done(), 'the goal ended before the zone was acknowledged')
