@@ -25,7 +25,7 @@ from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import ExecuteProcess, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 import launch_testing
 import launch_testing.actions
@@ -50,9 +50,9 @@ LOCALIZATION_TOLERANCE_RAD = math.radians(10.0)
 STOPPED_SPEED = 1e-3
 # 仕切り壁を回り込んだ先。START から直進では届かない。
 GOAL = (8.5, 1.5)
-# START から GOAL へ仕切りの上端を回る最短経路は約 10 m。遅い復帰や迂回を捕まえる上限。
-# 所要時間は CPU 負荷で大きく変わるので、上限は真値の走行距離で引く。
+# START から GOAL へ仕切りの上端を回る最短経路は約 10 m。
 MAX_GOAL_PATH_M = 15.0
+MAX_GOAL_TIME_S = 120.0
 # 取り消しの試験で走らせる先。ゴール到達後の位置から仕切りの向こうへ戻る。
 CANCEL_GOAL = (1.0, 2.5)
 # 止まった後、再び動き出さないことを見る時間。
@@ -88,8 +88,6 @@ def generate_test_description():
         name='e2e_fake_robot', output='screen',
     )
     return LaunchDescription([
-        SetEnvironmentVariable('ROS_DOMAIN_ID', '77'),
-        SetEnvironmentVariable('ROS_LOCALHOST_ONLY', '1'),
         robot,
         navigation,
         launch_testing.actions.ReadyToTest(),
@@ -229,11 +227,14 @@ class TestNavigationEndToEnd(unittest.TestCase):
     def test_03_reaches_goal_around_partition(self):
         # When: 仕切りの向こうへ単発ゴールを送る。
         type(self).path_length = 0.0
+        deadline = time.monotonic() + MAX_GOAL_TIME_S
         handle = self.wait_future(
             self.navigate.send_goal_async(self.goal(*GOAL)), 30, 'goal acceptance',
         )
         self.assertTrue(handle.accepted)
-        result = self.wait_future(handle.get_result_async(), 240, 'navigation result')
+        result = self.wait_future(
+            handle.get_result_async(), deadline - time.monotonic(), 'navigation result',
+        )
 
         # Then: 推定ではなく真値でゴールに着き、壁に触れず、その場で止まり続ける。
         self.assertEqual(result.status, GoalStatus.STATUS_SUCCEEDED)
