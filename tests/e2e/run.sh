@@ -21,12 +21,14 @@ fi
 source "$workspace/setup.bash"
 set -u
 # Gazebo は別コンテナと通信する。偽ロボット版はローカル通信のみにする。
+tests=("$here")
 if [ "${E2E_SIM:-}" = gazebo ]; then
   export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-78} ROS_LOCALHOST_ONLY=0
 else
   export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-77} ROS_LOCALHOST_ONLY=1
+  tests+=("$root/src/daifuku_config/test/test_config_restart_e2e.py")
 fi
 export ROS_LOG_DIR="${ROS_LOG_DIR:-$(mktemp -d -t daifuku_e2e_log.XXXXXX)}"
 echo "workspace: $workspace"
 echo "ROS logs:  $ROS_LOG_DIR"
-exec python3 -m pytest -p no:cacheprovider -q "$here" "$@"
+exec python3 -m pytest -p no:cacheprovider -q "${tests[@]}" "$@"

@@ -70,7 +70,8 @@ jobs:
             daifuku-autonomous:humble tests/e2e/run.sh -rA \
             > "$RUNNER_TEMP/e2e/pytest.log" 2>&1 || status=$?
           # 項目ごとの結果だけを出す。全出力と ROS ログは失敗時の artifact に残す。
-          { echo '```'; grep -E ' \.\.\. (ok|FAIL|ERROR|skipped.*)$' "$RUNNER_TEMP/e2e/pytest.log" || true; echo '```'; } \
+          { echo '```'; grep -E ' \.\.\. (ok|FAIL|ERROR|skipped.*)$|^(PASSED|FAILED|ERROR|SKIPPED) .*::test_e2e08_' \
+              "$RUNNER_TEMP/e2e/pytest.log" || true; echo '```'; } \
             | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then tail -n 200 "$RUNNER_TEMP/e2e/pytest.log"; fi
           exit "$status"
