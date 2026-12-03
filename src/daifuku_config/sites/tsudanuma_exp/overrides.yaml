@@ -30,4 +30,4 @@ daifuku_navigation:
       early_start: true  # 既定 false: 方策が接続した時点で開始する
       waypoint_prefetch: true  # 既定 false: 8 GB機向け
       waypoint_prefetch_threads: 1  # 既定 1: 先読みを1スレッドに制限
-      costmap_multiplier: 1.0  # 既定 1.0: 画素値をそのまま計画コストに足す
+      costmap_multiplier: 3.0  # 既定 1.0: 画素値20を計画コスト60にする
