@@ -229,8 +229,10 @@ class OverlayTest(unittest.TestCase):
                 self.assertEqual(params['map_penalty'], 10000)
                 self.assertEqual(params['boundary_recovery_radius_m'], 2.0)
                 self.assertEqual(params['boundary_recovery_blind_rear_deg'], 80.0)
-                if site in {'tsudanuma', 'tsukuba2026'}:
-                    self.assertEqual(params['waypoint_prefetch_threads'], 1)
+                if site in {'tsudanuma', 'tsudanuma_exp', 'tsukuba2026'}:
+                    self.assertFalse(params['waypoint_prefetch'])
+                    self.assertFalse(params['early_start'])
+                    self.assertLess(params['value_publish_interval_ms'], 0)
                 if site == 'tsukuba2026':
                     reference = load(root / 'navigation' / 'vi_planner.yaml')
                     overlay(
@@ -241,7 +243,7 @@ class OverlayTest(unittest.TestCase):
                     )
                     expected = reference['vi_planner']['ros__parameters']
                     self.assertEqual(params['map_scale'], 1)
-                    expected.update(map_scale=1, early_start=False)
+                    expected.update(map_scale=1, compact_ram_limit_mb=5500)
                     self.assertEqual(params, expected)
 
 

@@ -33,7 +33,7 @@ uv run --project tools/maps python tools/maps/pcd_to_world.py \
 
 ## つくばチャレンジ2026の近似ワールド
 
-実機で使う `tsukuba2026_modified_030m.yaml` と PGM を入力にする。占有セルを2 mの
+シミュレータは比較用の `tsukuba2026_modified_030m.yaml` と PGM を入力にする。占有セルを2 mの
 壁にし、地図の範囲に平らな床を置く。位置・縮尺と画像のY方向をROS地図に揃える。
 未観測セルは壁へ変換しない。高さや実際の走行可能性を復元したワールドではない。
 既存の地図と順路は変更せず、この入口ではロボットや自律走行を自動起動しない。
