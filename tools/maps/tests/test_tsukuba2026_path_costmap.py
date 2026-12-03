@@ -39,5 +39,7 @@ def test_path_costmap_keeps_roadway_passability_and_steps_outside_zero_band() ->
         free = (255 - np.asarray(occupancy)) / 255 < road['free_thresh']
         np.testing.assert_array_equal(pixels == 255, ~free)
         # 原図の直線部 (行 4806〜4811、列 1431〜1434) を横断する。
-        assert pixels[801, 233:244].tolist() == [255, 20, 15, 10, 5, 0, 5, 10, 15, 20, 255]
-        assert pixels[free].max() == 254
+        assert pixels[801, 233:244].tolist() == [255, 42, 21, 6, 0, 0, 0, 6, 21, 42, 255]
+        # 別の断面では中心から 7 セル先まで通行可能で、上限に達した後も確認できる。
+        assert pixels[1023:1015:-1, 286].tolist() == [0, 0, 6, 21, 42, 60, 60, 60]
+        assert pixels[free].max() == 60

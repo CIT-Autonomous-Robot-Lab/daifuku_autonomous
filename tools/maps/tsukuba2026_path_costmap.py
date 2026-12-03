@@ -34,7 +34,7 @@ MAPS: Final = (
 OCCUPANCY: Final = MAPS / 'tsukuba2026_navigation_roadway_side_only_030m.yaml'
 COSTMAP: Final = MAPS / 'tsukuba2026_path_costmap_030m.yaml'
 SCALE: Final = 6
-COST_PER_CELL: Final = 5
+LATERAL_COSTS: Final = (0, 0, 6, 21, 42, 60)
 
 
 class MapGeometryError(ValueError):
@@ -75,9 +75,9 @@ def main() -> None:
     centerline = np.zeros(low.shape, dtype=np.bool_)
     centerline[center_rows, center_cols] = True
     distance = distance_transform_edt(~centerline)
-    extra = COST_PER_CELL * np.floor(distance[free])
+    steps = np.minimum(distance[free], len(LATERAL_COSTS) - 1).astype(np.intp)
     costs = np.full(low.shape, 255, dtype=np.uint8)
-    costs[free] = np.clip(extra, 0, 254).astype(np.uint8)
+    costs[free] = np.asarray(LATERAL_COSTS, dtype=np.uint8)[steps]
 
     Image.fromarray(low).save(OCCUPANCY.with_name(occupancy['image']))
     Image.fromarray(costs).save(COSTMAP.with_name(costmap['image']), optimize=True)
