@@ -14,6 +14,7 @@
 
 """選択した構成の変更を検査し、静止後に再起動を要求する."""
 
+import signal
 import sys
 import time
 
@@ -21,6 +22,7 @@ from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.signals import SignalHandlerOptions
 from std_msgs.msg import String
 import yaml
 
@@ -225,23 +227,32 @@ class ConfigSentinel(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = ConfigSentinel()
+    stopping = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    # spin_once が使い終わるまで ROS コンテキストを閉じない。
+    handlers = {
+        signum: signal.signal(signum, request_stop)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
+    node = None
     try:
-        while rclpy.ok() and not node.exit_requested:
+        rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+        node = ConfigSentinel()
+        while rclpy.ok() and not stopping and not node.exit_requested:
             rclpy.spin_once(node, timeout_sec=0.2)
-    except KeyboardInterrupt:
-        pass
+        # 外部からの停止と、設定変更による再起動要求を区別する。
+        if node.exit_requested and not stopping:
+            sys.exit(paths.SENTINEL_RESTART_CODE)
     finally:
-        requested = node.exit_requested
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
-    # **この終了コードちょうどのときだけ** launch が落ちる (params.py の
-    # _on_sentinel_exit)。0 で落とすと、このノードがバグで終わっただけでも
-    # 機体が上がり直してしまう。
-    if requested:
-        sys.exit(paths.SENTINEL_RESTART_CODE)
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown()
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == '__main__':

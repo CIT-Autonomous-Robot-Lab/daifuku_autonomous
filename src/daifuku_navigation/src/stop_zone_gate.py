@@ -12,7 +12,7 @@
 # limitations under the License.
 """Stop autonomous velocity inside a labeled map region until acknowledged."""
 
-from math import hypot
+from math import hypot, isfinite
 from pathlib import Path
 from typing import Final
 
@@ -27,11 +27,11 @@ from std_msgs.msg import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from daifuku_navigation_launch.stop_zone_state import StopZoneState
-from daifuku_navigation_launch.stop_zones import StopMask
+from daifuku_navigation_launch.stop_zones import BACKGROUND_SHADE, StopMask
 
 
-_ODOM_MAX_AGE_NS: Final = 250_000_000
-_MAP_TF_MAX_AGE_NS: Final = 1_000_000_000
+_ODOM_MAX_AGE_NS: Final = 1_000_000_000
+_MAP_TF_MAX_AGE_NS: Final = 30_000_000_000
 _STILL_LINEAR_MPS: Final = 0.02
 _STILL_ANGULAR_RADPS: Final = 0.05
 
@@ -95,7 +95,11 @@ class StopZoneGate(Node):
         age = now_ns - min(map_stamp, self._map_seen_ns)
         if map_stamp <= 0 or not 0 <= age <= _MAP_TF_MAX_AGE_NS:
             return None
-        return self._mask.shade_at(*_map_xy(odom.pose.pose.position, correction.transform))
+        x, y = _map_xy(odom.pose.pose.position, correction.transform)
+        if not (isfinite(x) and isfinite(y)):
+            return None
+        shade = self._mask.shade_at(x, y)
+        return BACKGROUND_SHADE if shade is None else shade
 
     def _refresh(self) -> None:
         was_holding = self._state.holding

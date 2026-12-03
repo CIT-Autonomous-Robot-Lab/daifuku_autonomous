@@ -200,7 +200,10 @@ navigation / mapping / `scan_pipeline`のlaunchが`scan.py`の1つの表から
 AMCL、`nav2_velocity_smoother`、`nav2_lifecycle_manager` も構成に応じて使います。BT、NavFn、DWB、
 コストマップ、Nav2のbehavior・waypoint followerは起動しません。
 既定の自律速度経路では `stop_zone_gate` が `/cmd_vel_nav` を受けて
-`/cmd_vel_gated` を smoother に渡します。`velocity_smoother:=false` では、
+`/cmd_vel_gated` を smoother に渡します。停止マスクに停止領域がある場合、位置判定には
+1秒以内の `/odom` と30秒以内の `map → odom` を使います。有効な位置がマスクの範囲外にあっても、
+それだけでは停止しません。走行中に有効な位置を失うと、位置の復帰後も B を押すまで
+停止を保持します。`velocity_smoother:=false` では、
 ゲート、smoother、smoother 用マネージャは立ちません。
 
 RVizの「Nav2 Goal」は使用できます。「Navigation 2」パネルは追加しないでください。
