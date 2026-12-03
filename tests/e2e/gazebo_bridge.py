@@ -17,9 +17,11 @@ usim の差動二輪は world から測った姿勢を、置いた位置を原�
 """
 
 import math
+import signal
 
 from nav_msgs.msg import Odometry
 import rclpy
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 
@@ -50,13 +52,24 @@ class GazeboBridge(Node):
 
 
 def main() -> None:
+    stopping = False
+
+    def request_stop(_signum, _frame) -> None:
+        nonlocal stopping
+        stopping = True
+
+    # Python の既定 SIGINT は、rclpy がメッセージを変換している途中にも例外を送る。
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, request_stop)
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = GazeboBridge()
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+        while not stopping:
+            executor.spin_once(timeout_sec=0.1)
     finally:
+        executor.shutdown()
         node.destroy_node()
         rclpy.try_shutdown()
 
