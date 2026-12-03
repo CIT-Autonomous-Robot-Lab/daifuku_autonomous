@@ -36,7 +36,7 @@ class Grid:
     origin: tuple[float, float]
 
 
-def _layout(*, near_pillar: bool) -> np.ndarray:
+def _layout() -> np.ndarray:
     width = round(SIZE_M[0] / RESOLUTION)
     height = round(SIZE_M[1] / RESOLUTION)
     occupied = np.zeros((height, width), dtype=bool)
@@ -55,16 +55,15 @@ def _layout(*, near_pillar: bool) -> np.ndarray:
     # 仕切り壁。ゴールへは上側の開口を回り込む必要がある。
     box(4.0, ORIGIN[1], 4.3, 3.5)
     # 対称性を崩して自己位置推定が一意に決まるようにする柱。
-    if near_pillar:
-        box(1.5, 3.5, 2.0, 4.0)
+    box(1.5, 3.5, 2.0, 4.0)
     box(7.0, 0.0, 7.4, 0.6)
     box(9.0, 3.2, 9.6, 3.6)
     return occupied
 
 
-def write_map(directory: Path, *, near_pillar: bool = True) -> Path:
+def write_map(directory: Path) -> Path:
     """PGM と YAML を書き、YAML のパスを返す."""
-    occupied = _layout(near_pillar=near_pillar)
+    occupied = _layout()
     # PGM の行 0 は y 最大側なので上下を反転して書く。
     pixels = np.where(occupied[::-1], 0, 254).astype(np.uint8)
     pgm = directory / 'e2e_map.pgm'

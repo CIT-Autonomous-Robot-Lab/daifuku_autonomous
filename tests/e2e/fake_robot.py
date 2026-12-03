@@ -41,9 +41,12 @@ FAULTS = {
     'fault_scan_drop': False,  # /scan_raw を止める (LiDAR の途絶)
     'fault_scan_drop_ratio': 0.0,  # この割合のスキャンを落とす (通信の取りこぼし)
     'fault_scan_age': 0.0,  # [s] スキャンの stamp を古くする (センサの遅延)
+    'fault_scan_jitter': 0.0,  # [s] 取得済みスキャンを配信まで最大この時間だけ保留する
     'fault_odom_drop': False,  # /odom と odom→base_footprint を止める
     'fault_cmd_delay': 0.0,  # [s] 指令が車輪に効くまでの遅れ (モータドライバの応答遅れ)
     'fault_odom_scale': 1.0,  # オドメトリの移動量の倍率 (車輪の滑り・径の誤差)
+    # 設定した瞬間に真の姿勢を (dx, dy, dyaw) だけ動かす。オドメトリには現れない (誘拐)
+    'fault_shift': [0.0, 0.0, 0.0],
 }
 
 
@@ -57,6 +60,7 @@ class FakeRobot(Node):
     実機の自前ドライバは指令が途切れても最後の指令を保持する (cmd_vel_timeout まで)。
     同じ振る舞いにして、計画側がゼロを送らずに止まったつもりになる不具合を隠さない。
     指令は実機と同じく twist_mux の出力 /cmd_vel_mux から受ける。
+    猶予はテストが raspicat_driver.yaml の値を cmd_vel_timeout で渡す。
     """
 
     def __init__(self) -> None:
@@ -69,6 +73,8 @@ class FakeRobot(Node):
         # 車輪に効いている指令と、遅れて効くのを待つ指令 (受信時刻, 指令)。
         self._cmd = Twist()
         self._pending: deque[tuple[float, Twist]] = deque()
+        self._cmd_vel_timeout = float(self.declare_parameter('cmd_vel_timeout', 1.0).value)
+        self._last_received = time.monotonic()
         # odom での姿勢。原点は起動時の姿勢で、map→odom は推定器が決める。
         # 真値とは別に積分し、倍率が 1 なら真値の相対姿勢と一致する。
         self._odom = [0.0, 0.0, 0.0]
@@ -77,6 +83,8 @@ class FakeRobot(Node):
         self.add_on_set_parameters_callback(self._on_faults)
         # 落とすスキャンを毎回同じにし、結果を運に左右させない。
         self._drops = random.Random(0)
+        self._jitter = random.Random(0)
+        self._pending_scans: deque[tuple[float, LaserScan]] = deque()
         self._angles = np.linspace(-math.pi, math.pi, SCAN_BEAMS, endpoint=False)
 
         self.create_subscription(Twist, 'cmd_vel_mux', self._on_cmd, 10)
@@ -92,22 +100,33 @@ class FakeRobot(Node):
 
         self._period = 0.02
         self.create_timer(self._period, self._step)
-        self.create_timer(0.1, self._publish_scan)
+        self.create_timer(0.1, self._capture_scan)
 
     def _on_faults(self, parameters) -> SetParametersResult:
         for parameter in parameters:
             if parameter.name in self._faults:
                 self._faults[parameter.name] = parameter.value
+            if parameter.name == 'fault_scan_drop' and parameter.value:
+                self._pending_scans.clear()
+            if parameter.name == 'fault_shift':
+                dx, dy, dyaw = parameter.value
+                self._x, self._y, self._yaw = self._x + dx, self._y + dy, self._yaw + dyaw
         return SetParametersResult(successful=True)
 
     def _on_cmd(self, msg: Twist) -> None:
-        self._pending.append((time.monotonic(), msg))
+        self._last_received = time.monotonic()
+        self._pending.append((self._last_received, msg))
 
     def _step(self) -> None:
+        now = time.monotonic()
+        while self._pending_scans and self._pending_scans[0][0] <= now:
+            self._scan_pub.publish(self._pending_scans.popleft()[1])
         # 遅れを過ぎた指令のうち最新のものが車輪に効く。
-        applies_before = time.monotonic() - self._faults['fault_cmd_delay']
+        applies_before = now - self._faults['fault_cmd_delay']
         while self._pending and self._pending[0][0] <= applies_before:
             self._cmd = self._pending.popleft()[1]
+        if not self._pending and now - self._last_received > self._cmd_vel_timeout:
+            self._cmd = Twist()
         v, w = self._cmd.linear.x, self._cmd.angular.z
         self._yaw += w * self._period
         self._x += v * math.cos(self._yaw) * self._period
@@ -148,16 +167,18 @@ class FakeRobot(Node):
         truth.twist.twist.linear.x, truth.twist.twist.angular.z = v, w
         self._truth_pub.publish(truth)
 
-    def _publish_scan(self) -> None:
+    def _capture_scan(self) -> None:
         dropped = self._drops.random() < self._faults['fault_scan_drop_ratio']
         if self._faults['fault_scan_drop'] or dropped:
             return
+        captured = self.get_clock().now()
+        available_at = time.monotonic()
         ranges = raycast(
             self._grid, self._x, self._y, self._angles + self._yaw, SCAN_RANGE[1],
         )
         scan = LaserScan()
         age = Duration(seconds=self._faults['fault_scan_age'])
-        scan.header.stamp = (self.get_clock().now() - age).to_msg()
+        scan.header.stamp = (captured - age).to_msg()
         scan.header.frame_id = LASER_FRAME
         scan.angle_min = float(self._angles[0])
         scan.angle_increment = float(self._angles[1] - self._angles[0])
@@ -165,7 +186,11 @@ class FakeRobot(Node):
         scan.scan_time = 0.1
         scan.range_min, scan.range_max = SCAN_RANGE
         scan.ranges = [float(r) for r in ranges]
-        self._scan_pub.publish(scan)
+        jitter = self._faults['fault_scan_jitter']
+        if jitter > 0.0:
+            self._pending_scans.append((available_at + self._jitter.uniform(0.0, jitter), scan))
+        else:
+            self._scan_pub.publish(scan)
 
 
 def main() -> None:

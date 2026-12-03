@@ -20,8 +20,12 @@ fi
 # shellcheck disable=SC1091
 source "$workspace/setup.bash"
 set -u
-# gazebo.sh は Gazebo と話すために ROS_LOCALHOST_ONLY=0 で呼ぶ。
-export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-77} ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-1}
+# Gazebo は別コンテナと通信する。偽ロボット版はローカル通信のみにする。
+if [ "${E2E_SIM:-}" = gazebo ]; then
+  export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-78} ROS_LOCALHOST_ONLY=0
+else
+  export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-77} ROS_LOCALHOST_ONLY=1
+fi
 export ROS_LOG_DIR="${ROS_LOG_DIR:-$(mktemp -d -t daifuku_e2e_log.XXXXXX)}"
 echo "workspace: $workspace"
 echo "ROS logs:  $ROS_LOG_DIR"

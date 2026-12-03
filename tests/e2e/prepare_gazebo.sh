@@ -16,8 +16,7 @@ from pathlib import Path
 import sys
 from world import START, write_map
 work = Path(sys.argv[1])
-# Gazebo では手前の柱を置かず、物理のある機体で仕切りの迂回を確認する。
-write_map(work, near_pillar=False)
+write_map(work)
 (work / "start.txt").write_text(" ".join(map(str, START)) + "\n")
 ' "$work"
 
