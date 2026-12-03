@@ -224,7 +224,9 @@ def main() -> int:
                     "trace": [s for s in traces if any(k in s for k in
                               ("iters=", "no path", "ERROR", "reached", "prefetch"))],
                 }), flush=True)
-                if progress_y is not None:
+                if timed_out or stalled:
+                    passed = False
+                elif progress_y is not None:
                     passed = progress_y_s is not None
                 elif kinetic:
                     passed = (result.status == GoalStatus.STATUS_SUCCEEDED
