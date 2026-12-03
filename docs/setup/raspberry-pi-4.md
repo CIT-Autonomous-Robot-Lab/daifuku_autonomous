@@ -39,8 +39,7 @@ rtmouse が載っていると configure を拒否します（`/proc/modules` と
 
 ## ホスト側に置くもの
 
-ナビゲーション一式はコンテナの中です。ホストに置くしかないのは次の 4 つで、
-どれも `create_image.py` と `provision.sh` が入れます。
+ナビゲーション一式はコンテナの中です。ホスト側には `create_image.py` と `provision.sh` で次の設定を入れます。
 
 | もの | 何のため | 入れるところ |
 | --- | --- | --- |
@@ -136,7 +135,7 @@ rtmouse はレジスタを `ioremap` していて鳴らす瞬間だけ GPIO19 �
 `/dev/rtlightsensor0` を 100 Hz で読み、rtmouse 側でカーネル oops を起こして
 プロセスごと落ちます。ログには何も出ず、`odom` が来ないという形でだけ現れます
 （2026-08-03 に Pi 4 Model B Rev 1.5 / 5.15.0-1098-raspi で確認）。症状と復旧は
-[トラブルシューティング](../usage/troubleshooting.md)の先頭にあります。
+[トラブルシューティングの機体・センサー・自己位置](../usage/troubleshooting.md#機体センサー自己位置)を参照してください。
 
 ## 手順
 
@@ -262,7 +261,7 @@ ros2 service call /motor_power std_srvs/srv/SetBool '{data: true}'
 
 ### 実機で確かめること
 
-Pi 4 でも Pi 5 でも走らせた実績はまだありません。次の順に確認します。
+Pi 4 に自前ドライバを導入したら、次の順に確認します。
 
 | 項目 | 見かた | 直す場所 |
 | --- | --- | --- |

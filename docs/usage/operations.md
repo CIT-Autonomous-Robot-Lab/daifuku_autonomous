@@ -67,8 +67,8 @@ tmux kill-session -t nav     # セッションごと終了する（中のノー�
 | `Ctrl-b` `d` | デタッチする（ノードは動いたまま） |
 | `Ctrl-b` `[` | 画面をさかのぼる（`q`で戻る） |
 
-デタッチしてもノードは動き続けます。機体を止めるときは、アタッチしてlaunchの窓で
-`Ctrl-C`を押すか、別の窓から`control.sh stop`を送ってください。
+デタッチしてもノードは動き続けます。作業を終えるときはゴールを取り消し、モーター電源を切ってから launch を終了します。
+`control.sh stop` は一度だけゼロ指令を送るため、ゴールが残っていると走行が再開する場合があります。
 
 地図作成と自律移動それぞれの窓構成は、[地図作成](mapping.md#tmuxで一式を起動する)と
 [自律移動](navigation.md#tmuxで一式を起動する)にまとめています。
@@ -130,7 +130,7 @@ TELEOP_LINEAR_SPEED=0.1 bash tools/control.sh teleop keyboard
 
 ## 設定変更を反映する
 
-`docker/raspberrypi/`のイメージが持つのはaptの依存とツールチェーンだけです。ワークスペースの
+`docker/raspberrypi/` のイメージは `shell.nix` で定義した依存とツールチェーンを含みます。ワークスペースの
 ソースはイメージに含めず、composeがリポジトリ全体をマウントして渡します。ビルドは`up`のたびに
 コンテナの中の`colcon build`が行います。変更したものによって、どこからやり直すかが3通りに
 分かれます。
@@ -147,16 +147,15 @@ Rust だけを後段へ飛ばすと、それに依存する launch の `package.
 | `src/daifuku_config/site`（次に立てる場所の記録） | `tools/site.sh <名前>`で書き、表示された起動コマンドを使う。走っているlaunchにも機体にも影響しません |
 | `src/raspicat_driver`のPython | 何もしない。ただし`setup.py`の`entry_points`を増やしたときはビルドが要る |
 | C++やRustのコード、`CMakeLists.txt`、外部パッケージのソース | `docker compose up`で差分ビルドする |
-| aptの依存、`Dockerfile`、`package.xml`の依存、イメージへコピーする`docker/`配下のスクリプト | `docker compose build`からやり直す |
+| `shell.nix` の依存、`Dockerfile`、イメージへコピーする `docker/` 配下のスクリプト | `docker compose build` からやり直す |
 
 開発コンテナでは、上の差分ビルドに当たる操作をコンテナ内の`build-autonomous`へ
 読み替えます。イメージの変更は`docker/dev/tools/linux/up.sh`または
 `docker/dev/tools/windows/up.ps1`で再ビルドし、コンテナを作り直します。
 
-aptパッケージを追加したらイメージを再ビルドします。`rosdep`を実行するのは
-イメージのビルド時だけです。`build-workspace.sh`が`up`のたびに`rosdep`を実行すると、
-ネットワークが必要になるうえにaptの状態が毎回変わり、イメージとワークスペースを
-分けてビルドする前提が崩れます。表の最後の行に当たる場合は、次を実行します。
+パッケージを外部依存に追加する場合は、`package.xml` と `shell.nix` を確認します。
+イメージ側の依存とワークスペースのビルドは分けており、`up` のたびに `rosdep` を実行する構成ではありません。
+イメージを変更した場合は次を実行します。
 
 ```bash
 docker compose down
@@ -166,7 +165,7 @@ docker compose up -d
 
 `daifuku_autonomous.repos`だけは、この3通りのどれにもきれいには収まりません。外部パッケージの取得は`up`のときの
 `vcs import`（ネットワークに繋がっているときだけ）なので、リポジトリを新しく足しただけなら`up`で入り、
-中のパッケージも名前を書かずに建ちます。ただしそれが新しいapt依存を連れてくる場合や、Piで建たない
+中のパッケージも名前を書かずにビルドします。ただし `shell.nix` に新しい依存を追加する場合や、Pi でビルドできない
 パッケージを`build-workspace.sh`の`SKIP_PACKAGES`へ足す場合は`build`からやり直してください。
 Livox はタグ、その他はコミットハッシュで固定しています。固定値の変更は次の `up` で
 反映されます。ブランチ名に戻した場合は `vcs import` だけでは上流へ進まないため、
@@ -251,7 +250,7 @@ ros2 launch daifuku_bringup navigation.tsukuba2026.launch.py
 それぞれ`src/daifuku_config/sites/<場所>/overrides.yaml`とその場所の地図を必ず使い、
 `OVERRIDES`環境変数や`src/daifuku_config/site`では変わりません。地図はoverridesが`site:`節で
 宣言します（`site: map:`の下に`navigation:`と`localization:`の2行。`daifuku_maps`の`maps/`からの
-相対パス。[自律移動](navigation.md#地図は2枚)）。
+相対パス。[自律移動](navigation.md#計画用地図と自己位置推定用地図)）。
 
 場所を変えるには、走っているnavigationを止めて別の場所のlaunchを立てます。
 **機体は立て直しません。** 機体には場所ごとに変わる設定がありません。

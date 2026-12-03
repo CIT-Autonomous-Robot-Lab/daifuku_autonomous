@@ -17,7 +17,7 @@
 #   * Docker本体とcomposeプラグイン
 #   * rtmouseカーネルモジュール（コンテナからはinsmodできない）
 #   * DDS向けのカーネルパラメータとFast DDSプロファイルの指定
-#   * スワップ（価値反復プランナがPi 4の4GBに収まらないことがある）
+#   * スワップ（Pi 4はファイル、Pi 5はzram）
 #   * 時刻同期、ユーザーの所属グループ、リポジトリの取得
 #   * Mid-360向けのgPTPマスター（Pi 5のみ）
 set -Eeuo pipefail
@@ -49,8 +49,13 @@ DAIFUKU_REPO_REF="${DAIFUKU_REPO_REF:-main}"
 DAIFUKU_ROS_DOMAIN_ID="${DAIFUKU_ROS_DOMAIN_ID:-90}"
 DAIFUKU_ROBOT_IP="${DAIFUKU_ROBOT_IP:-192.168.1.50}"
 DAIFUKU_BUILD_JOBS="${DAIFUKU_BUILD_JOBS:-1}"
-DAIFUKU_SWAP_MB="${DAIFUKU_SWAP_MB:-2048}"
-DAIFUKU_WITH_RTMOUSE="${DAIFUKU_WITH_RTMOUSE:-1}"
+if [[ "${DAIFUKU_MODEL}" == "pi5" ]]; then
+  DAIFUKU_SWAP_MB="${DAIFUKU_SWAP_MB:-0}"
+  DAIFUKU_WITH_RTMOUSE="${DAIFUKU_WITH_RTMOUSE:-0}"
+else
+  DAIFUKU_SWAP_MB="${DAIFUKU_SWAP_MB:-2048}"
+  DAIFUKU_WITH_RTMOUSE="${DAIFUKU_WITH_RTMOUSE:-1}"
+fi
 DAIFUKU_BUILD_ON_FIRST_BOOT="${DAIFUKU_BUILD_ON_FIRST_BOOT:-0}"
 DAIFUKU_REPO_ARCHIVE="${DAIFUKU_REPO_ARCHIVE:-/boot/firmware/daifuku-repo.tar.gz}"
 
@@ -150,6 +155,7 @@ apt_install \
   curl \
   device-tree-compiler \
   git \
+  git-lfs \
   gnupg \
   i2c-tools \
   net-tools \
@@ -209,6 +215,30 @@ sysctl --system >/dev/null || soft_fail "sysctl --system"
 
 # スワップ
 
+if [[ "${DAIFUKU_MODEL}" == "pi5" ]]; then
+  step "次回起動用のzramスワップを設定 (2 + 3 GiB, LZ4)"
+  if apt_install systemd-zram-generator &&
+    install -d /etc/systemd/zram-generator.conf.d &&
+    cat >/etc/systemd/zram-generator.conf.d/70-daifuku-pi5.conf <<'EOF'
+[zram0]
+zram-size = 2048
+compression-algorithm = lz4
+swap-priority = 100
+options = defaults
+
+[zram1]
+zram-size = 3072
+compression-algorithm = lz4
+swap-priority = 100
+options = defaults
+EOF
+  then
+    echo "  稼働中のスワップは変更しません。再起動後に swapon --show で確認してください"
+  else
+    soft_fail "zramスワップの永続設定"
+  fi
+fi
+
 if ((DAIFUKU_SWAP_MB > 0)); then
   step "スワップファイルを用意 (${DAIFUKU_SWAP_MB} MB)"
   # 価値反復プランナは広域地図で anon-RSS 2.7GB まで伸び、Pi 4 の 4GB では
@@ -266,11 +296,14 @@ step "リポジトリを用意 (${DAIFUKU_REPO_URL} @ ${DAIFUKU_REPO_REF})"
 # 認証を求められても対話できないので、その場で失敗させてスナップショットへ倒す。
 export GIT_TERMINAL_PROMPT=0
 export GIT_ASKPASS=/bin/true
+# LFSを別の手順で取得し、LFSだけの失敗でclone全体をやり直さない。
+export GIT_LFS_SKIP_SMUDGE=1
 
-if [[ -d "${WORKSPACE}/.git" ]]; then
-  as_user git -C "${WORKSPACE}" fetch --depth 1 origin "${DAIFUKU_REPO_REF}" &&
-    as_user git -C "${WORKSPACE}" checkout FETCH_HEAD ||
+if [[ -e "${WORKSPACE}/.git" ]]; then
+  if ! { as_user git -C "${WORKSPACE}" fetch --depth 1 origin "${DAIFUKU_REPO_REF}" &&
+    as_user git -C "${WORKSPACE}" checkout FETCH_HEAD; }; then
     soft_fail "既存ワークスペースの更新"
+  fi
 elif [[ ! -d "${WORKSPACE}" ]]; then
   # ブートパーティションのマウント先はUbuntuなら /boot/firmware だが、
   # 環境によっては /boot 直下のこともある。両方見る。
@@ -297,6 +330,22 @@ elif [[ ! -d "${WORKSPACE}" ]]; then
     fi
   else
     soft_fail "リポジトリを取得できません（git cloneが失敗し、スナップショットもありません）"
+  fi
+fi
+
+unset GIT_LFS_SKIP_SMUDGE
+MAPS_REL=src/daifuku_maps/maps
+if [[ -d "${WORKSPACE}/${MAPS_REL}" ]]; then
+  LFS_POINTER='^version https://git-lfs\.github\.com/spec/v1$'
+  if [[ -e "${WORKSPACE}/.git" ]] &&
+    grep -rqI --include='*.pgm' "${LFS_POINTER}" "${WORKSPACE}/${MAPS_REL}"; then
+    step "Git LFSの地図を取得"
+    as_user git -C "${WORKSPACE}" lfs pull --include="${MAPS_REL}/**" --exclude="" ||
+      soft_fail "Git LFSの地図を取得できません（ネットワークと認証を確認してください）"
+  fi
+  if POINTERS=$(grep -rlI --include='*.pgm' "${LFS_POINTER}" "${WORKSPACE}/${MAPS_REL}"); then
+    printf '%s\n' "${POINTERS}" >&2
+    soft_fail "地図の実体がありません（スナップショットの場合は取得済みの同じリビジョンの地図をコピーしてください）"
   fi
 fi
 
