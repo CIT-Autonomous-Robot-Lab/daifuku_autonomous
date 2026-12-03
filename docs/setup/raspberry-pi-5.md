@@ -191,6 +191,20 @@ apt が走ると全リポジトリが `Release file ... is not valid yet` で拒
 
 ### 2. 起動する
 
+再起動後に `swapon --show` と `zramctl` を実行し、LZ4の `/dev/zram0`（2 GiB）と
+`/dev/zram1`（3 GiB）が有効か確認します。既定ではディスク上のスワップファイルを
+作りません。既存機のスワップはセットアップ時に停止・削除しません。
+
+OS・Docker・航法ワークスペースはmicroSDに置き、外付けSSDは録画専用にします。
+`/mnt/ssd` を設定する場合はそのSSDのUUIDを使い、`nofail,x-systemd.automount,x-systemd.device-timeout=5s`
+を指定します。機体固有のUUIDはセットアップで書き込みません。
+
+つくば2026を使う場合は、起動前に
+`src/daifuku_maps/maps/tsukuba2026/` の `tsukuba2026.pgm` と
+`tsukuba2026_modified_030m.pgm` がGit LFSのポインタではなく実体であることを確認します。
+取得できなかった場合は [セットアップ手順](../../tools/image/README.md#リポジトリの持ち込み方)
+に従ってください。
+
 ```bash
 # .env の COMPOSE_FILE が compose.common.yaml:compose.original.yaml を指していること（既定）
 docker compose up -d
