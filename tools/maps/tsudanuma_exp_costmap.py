@@ -18,6 +18,7 @@
 
 """津田沼の既存回廊から蛇行コスト地図を再生成する."""
 
+from math import hypot
 from pathlib import Path
 from typing import Final
 
@@ -31,6 +32,7 @@ MAPS: Final = Path(__file__).resolve().parents[2] / 'src/daifuku_maps'
 BASE_MAP: Final = MAPS / 'maps/tsudanuma/navigation/tsudanuma-challenge_nav_corridor.yaml'
 COST_MAP: Final = MAPS / 'maps/tsudanuma_exp/navigation/serpentine.yaml'
 ROUTE: Final = MAPS / 'waypoints/waypoints_tsudanuma_v1.2.yaml'
+MAP_SCALE: Final = 3
 
 
 class MapGeometryError(ValueError):
@@ -51,22 +53,39 @@ def main() -> None:
     origin_x, origin_y, _ = source['origin']
     cell = source['resolution']
     x = origin_x + (np.arange(width) + 0.5) * cell
-    y = origin_y + (height - np.arange(height) - 0.5)[:, None] * cell
+    y = origin_y + (np.arange(height) + 0.5)[:, None] * cell
 
     _, route = load_waypoint_document(ROUTE)
-    (south_x, south_y, _), _ = route[2]
-    (north_x, north_y, _), _ = route[3]
-    baseline = south_x + (y - south_y) * (north_x - south_x) / (north_y - south_y)
+    (start_x, start_y, _), _ = route[1]
+    (end_x, end_y, _), _ = route[2]
+    distance = hypot(end_x - start_x, end_y - start_y)
+    ux, uy = (end_x - start_x) / distance, (end_y - start_y) / distance
+    middle_x, middle_y = (start_x + end_x) / 2.0, (start_y + end_y) / 2.0
+    along = (x - middle_x) * ux + (y - middle_y) * uy
+    across = (y - middle_y) * ux - (x - middle_x) * uy
     # 60 m の本区間で 10 周期。両端の 3 m では徐々にコストを戻す。
-    phase = np.clip(y + 38.0, 0.0, 60.0)
-    valley = baseline + 0.90 * np.sin(2.0 * np.pi * phase / 6.0)
-    longitudinal = np.clip(np.minimum(y + 41.0, 25.0 - y) / 3.0, 0.0, 1.0)
-    lateral = np.clip((8.5 - np.abs(x - baseline)) / 1.5, 0.0, 1.0)
-    offset = np.maximum(np.abs(x - valley) - 0.35, 0.0)
-    gradient = np.clip(offset / 1.9, 0.0, 1.0) ** 2
-    costs = 1.0 + np.rint(253.0 * longitudinal * lateral * gradient)
-    pixels = np.where(free, costs, 255).astype(np.uint8)
-    Image.fromarray(pixels).save(COST_MAP.with_name(output['image']), optimize=True)
+    phase = np.clip(along + 30.0, 0.0, 60.0)
+    valley = 0.90 * np.sin(2.0 * np.pi * phase / 6.0)
+    blend = np.clip((33.0 - np.abs(along)) / 3.0, 0.0, 1.0)
+    blend *= np.clip((8.5 - np.abs(across)) / 1.5, 0.0, 1.0)
+    offset = np.maximum(np.abs(across - valley) - 0.35, 0.0)
+    gradient = np.clip(offset / 1.20, 0.0, 1.0) ** 2
+    costs = np.rint((1.0 - blend) + 20.0 * blend * gradient).astype(np.uint8)
+
+    # VIP の 3×3 最大値集約後も、谷の中心セルを 0 に保つ。
+    step = cell * MAP_SCALE
+    for col in range(width // MAP_SCALE):
+        center_x = origin_x + (col + 0.5) * step
+        progress = (center_x - middle_x) / ux
+        if abs(progress) <= 30.0:
+            shift = 0.90 * np.sin(2.0 * np.pi * (progress + 30.0) / 6.0)
+            center_y = middle_y + uy * progress + shift / ux
+            row = int((center_y - origin_y) / step)
+            costs[row * MAP_SCALE:(row + 1) * MAP_SCALE,
+                  col * MAP_SCALE:(col + 1) * MAP_SCALE] = 0
+
+    pixels = np.where(free[::-1], costs, 255)
+    Image.fromarray(pixels[::-1]).save(COST_MAP.with_name(output['image']), optimize=True)
 
 
 if __name__ == '__main__':
