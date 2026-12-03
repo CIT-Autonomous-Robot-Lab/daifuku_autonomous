@@ -30,8 +30,8 @@ from daifuku_navigation_launch.stop_zone_state import StopZoneState
 from daifuku_navigation_launch.stop_zones import StopMask
 
 
-_ODOM_MAX_AGE_NS: Final = 250_000_000
-_MAP_TF_MAX_AGE_NS: Final = 1_000_000_000
+_ODOM_MAX_AGE_NS: Final = 1_000_000_000
+_MAP_TF_MAX_AGE_NS: Final = 30_000_000_000
 _STILL_LINEAR_MPS: Final = 0.02
 _STILL_ANGULAR_RADPS: Final = 0.05
 

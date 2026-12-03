@@ -23,6 +23,7 @@ from geometry_msgs.msg import TransformStamped, Twist, Vector3
 from nav_msgs.msg import Odometry
 import pytest
 import rclpy
+from rclpy.duration import Duration
 from rclpy.executors import SingleThreadedExecutor
 from std_msgs.msg import Empty
 from tf2_ros import TransformBroadcaster
@@ -85,6 +86,8 @@ class GateBus:
         self.linear_speed = 0.4
         self.odom_enabled = True
         self.tf_enabled = True
+        self.odom_stamp_offset = Duration()
+        self.tf_stamp_offset = Duration()
         self._elapsed_ticks = 0
         self.node.create_timer(0.025, self._tick)
 
@@ -92,15 +95,17 @@ class GateBus:
         self.output.append((msg.linear.x, msg.angular.z))
 
     def _tick(self) -> None:
-        stamp = self.node.get_clock().now().to_msg()
+        now = self.node.get_clock().now()
         tf = TransformStamped()
-        tf.header.stamp, tf.header.frame_id, tf.child_frame_id = stamp, 'map', 'odom'
+        tf.header.stamp = (now - self.tf_stamp_offset).to_msg()
+        tf.header.frame_id, tf.child_frame_id = 'map', 'odom'
         tf.transform.translation.x, tf.transform.rotation.w = 10.0, 1.0
         if self.tf_enabled:
             self._tf.sendTransform(tf)
         if self.odom_enabled:
             odom = Odometry()
-            odom.header.stamp, odom.header.frame_id = stamp, 'odom'
+            odom.header.stamp = (now - self.odom_stamp_offset).to_msg()
+            odom.header.frame_id = 'odom'
             odom.child_frame_id = 'base_footprint'
             odom.pose.pose.position.x, odom.pose.pose.position.y = self.position, self.row_y
             odom.twist.twist.linear.x = self.linear_speed
@@ -236,16 +241,17 @@ def test_stop_stays_held_when_leaving_zone_before_resume(bus: GateBus) -> None:
     assert set(bus.output) == {(0.4, 0.3)}
 
 
-@pytest.mark.parametrize('input_name', ['odom_enabled', 'tf_enabled'])
+@pytest.mark.parametrize(('input_name', 'age_seconds'), [('odom', 0.5), ('tf', 29.5)])
 def test_pose_input_loss_holds_through_recovery_until_new_resume(
-    bus: GateBus, input_name: str,
+    bus: GateBus, input_name: str, age_seconds: float,
 ) -> None:
+    setattr(bus, f'{input_name}_stamp_offset', Duration(seconds=age_seconds))
     bus.expect_velocity((0.4, 0.3))
-    setattr(bus, input_name, False)
+    setattr(bus, f'{input_name}_enabled', False)
     bus.expect_velocity((0.0, 0.0))
     bus.resume()  # Invalid pose: do not consume this as a future acknowledgement.
     bus.ticks(3)
-    setattr(bus, input_name, True)
+    setattr(bus, f'{input_name}_enabled', True)
     bus.output.clear()
     bus.ticks(12)
     assert set(bus.output) == {(0.0, 0.0)}
