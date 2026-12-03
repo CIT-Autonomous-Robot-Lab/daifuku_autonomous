@@ -52,7 +52,7 @@ def route(xs):
 class Harness(Node):
     """vi_planner の follow_waypoints と、パネル・ゲームパッドの出すトピックの代役."""
 
-    def __init__(self):
+    def __init__(self, start_server=True):
         super().__init__('waypoint_runner_harness')
         self.goals = []
         self.hold = False
@@ -62,15 +62,21 @@ class Harness(Node):
         self.missed_index: int | None = None
         self.status = ''
         self.next = None
-        ActionServer(self, FollowWaypoints, 'follow_waypoints', self._execute,
-                     goal_callback=self._accept_goal,
-                     callback_group=MutuallyExclusiveCallbackGroup())
+        self.server: ActionServer | None = None
+        if start_server:
+            self.start_server()
         self.route_pub = self.create_publisher(Route, 'waypoint/route', LATCHED)
         self.stops_pub = self.create_publisher(Int32MultiArray, 'waypoint/stops', LATCHED)
         self.start_pub = self.create_publisher(Empty, 'waypoint/start', 10)
         self.resume_pub = self.create_publisher(Empty, 'waypoint/resume', 10)
         self.create_subscription(String, 'waypoint/status', self._on_status, LATCHED)
         self.create_subscription(Int32, 'waypoint/next', self._on_next, LATCHED)
+
+    def start_server(self):
+        self.server = ActionServer(
+            self, FollowWaypoints, 'follow_waypoints', self._execute,
+            goal_callback=self._accept_goal, callback_group=MutuallyExclusiveCallbackGroup(),
+        )
 
     async def _execute(self, goal_handle):
         self.goals.append([p.pose.position.x for p in goal_handle.request.poses])
@@ -103,10 +109,11 @@ class Harness(Node):
 
 
 @pytest.fixture
-def system():
+def system(request):
     rclpy.init()
     runner = runner_module.WaypointRunner()
-    harness = Harness()
+    start_server = getattr(request, 'param', True)
+    harness = Harness(start_server)
     executor = SingleThreadedExecutor()
     executor.add_node(runner)
     executor.add_node(harness)
@@ -120,16 +127,55 @@ def system():
     for publisher in (harness.route_pub, harness.stops_pub,
                       harness.start_pub, harness.resume_pub):
         spin_until(lambda p=publisher: p.get_subscription_count() > 0, 'runner subscriptions')
-    spin_until(runner._client.server_is_ready, 'follow_waypoints server')
+    if start_server:
+        spin_until(runner._client.server_is_ready, 'follow_waypoints server')
     harness.stops_pub.publish(Int32MultiArray(data=[1]))
     harness.route_pub.publish(route([0, 1, 2, 3]))
     spin_until(lambda: runner._stops == {1}, 'stop flags')
     spin_until(lambda: harness.status == 'Route received: 4 waypoint(s)', 'route')
-    yield runner, harness, spin_until
-    executor.shutdown()
-    runner.destroy_node()
-    harness.destroy_node()
-    rclpy.shutdown()
+    try:
+        yield runner, harness, spin_until
+    finally:
+        executor.shutdown()
+        if harness.server is not None:
+            harness.server.destroy()
+        runner.destroy_node()
+        harness.destroy_node()
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('system', [False], indirect=True)
+def test_start_is_not_lost_if_server_is_discovered_after_request(system):
+    _, harness, spin_until = system
+    harness.start_pub.publish(Empty())
+    spin_until(lambda: not harness.status.startswith('Route received'), 'start received')
+    harness.start_server()
+    spin_until(lambda: harness.next == 2, 'pause after late server discovery')
+    assert harness.goals == [[0.0, 1.0]]
+
+
+@pytest.mark.parametrize('system', [False], indirect=True)
+@pytest.mark.parametrize('cancel_wait', [True, False], ids=['cancel', 'timeout'])
+def test_pending_start_expires_without_dispatch_when_server_is_late(system, cancel_wait):
+    runner, harness, spin_until = system
+    cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
+    spin_until(lambda: cancel.get_subscription_count() > 0, 'runner cancellation subscription')
+    harness.start_pub.publish(Empty())
+    spin_until(lambda: not harness.status.startswith('Route received'), 'start received')
+    if cancel_wait:
+        cancel.publish(Empty())
+        spin_until(lambda: harness.status.startswith('Canceled tour'), 'pending start canceled')
+    else:
+        spin_until(lambda: harness.status.endswith('server is unavailable'),
+                   'pending start timed out')
+
+    harness.start_server()
+    spin_until(runner._client.server_is_ready, 'late action server')
+    received_until = time.monotonic() + 0.5
+    spin_until(lambda: bool(harness.goals) or time.monotonic() >= received_until,
+               'observation after canceled start')
+    assert harness.goals == []
+    stopped_at_first_stop(harness, spin_until)
 
 
 def stopped_at_first_stop(harness, spin_until):
