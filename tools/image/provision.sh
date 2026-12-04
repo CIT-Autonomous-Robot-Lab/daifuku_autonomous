@@ -197,6 +197,35 @@ step "時刻同期(chrony)を有効化"
 systemctl enable --now chrony 2>/dev/null || systemctl enable --now chronyd 2>/dev/null ||
   soft_fail "chronyの有効化"
 
+configure_chrony_source() (
+  local server="$1" config=/etc/chrony/chrony.conf candidate
+  [[ "${server}" =~ ^[A-Za-z0-9:][A-Za-z0-9.:-]*$ ]] || return 1
+  candidate=$(mktemp) || return 1
+  trap 'rm -f "${candidate}"' EXIT
+
+  # Ubuntu の時計補正設定は残し、配布元・DHCPの同期先だけを外す。
+  awk 'tolower($1) !~ /^(server|pool|peer|refclock|sourcedir)$/' "${config}" >"${candidate}" &&
+    printf 'server %s iburst\n' "${server}" >>"${candidate}" || return 1
+  # confdir 等に追加の同期先がある場合は、既存設定を上書きしない。
+  chronyd -p -f "${candidate}" | awk -v server="${server}" '
+    tolower($1) ~ /^(server|pool|peer|refclock|sourcedir)$/ {
+      if ($0 != "server " server " iburst") exit 1
+      count++
+    }
+    END { if (count != 1) exit 1 }
+  ' || return 1
+  if ! cmp -s "${candidate}" "${config}"; then
+    install -m 0644 "${candidate}" "${config}" &&
+      { systemctl restart chrony 2>/dev/null || systemctl restart chronyd; } || return 1
+  fi
+)
+
+if [[ -n "${DAIFUKU_NTP_SERVER:-}" ]]; then
+  step "Chrony の同期先を ${DAIFUKU_NTP_SERVER} に設定"
+  configure_chrony_source "${DAIFUKU_NTP_SERVER}" ||
+    soft_fail "Chronyの同期先を設定できません"
+fi
+
 # DDS向けカーネルパラメータ
 
 step "UDP受信バッファを拡大 (/etc/sysctl.d/60-ros2-dds.conf)"
