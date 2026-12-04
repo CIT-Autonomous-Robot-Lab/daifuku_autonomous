@@ -12,11 +12,12 @@ mkdir -p "$work"
 
 cd "$here"
 python3 -c '
+import os
 from pathlib import Path
 import sys
 from world import START, write_map
 work = Path(sys.argv[1])
-write_map(work)
+write_map(work, corridor=os.environ.get("E2E_GAZEBO_BARRIER") == "1")
 (work / "start.txt").write_text(" ".join(map(str, START)) + "\n")
 ' "$work"
 

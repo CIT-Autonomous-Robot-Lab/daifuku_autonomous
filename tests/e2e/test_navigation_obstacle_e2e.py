@@ -36,31 +36,50 @@ def generate_test_description() -> LaunchDescription:
     return suite.navigation_stack(TestObstacleAvoidance.map_yaml)
 
 
-class TestObstacleAvoidance(suite.NavigationProbe):
+class ObstacleProbe(suite.NavigationProbe):
 
+    obstacle = OBSTACLE
     minimum_clearance: float
+    minimum_clearance_pose: tuple[float, float, float, float, float] | None
 
     @classmethod
     def _on_truth(cls, msg: Odometry) -> None:
         super()._on_truth(msg)
         pose = msg.pose.pose
         yaw = suite.yaw_of(pose.orientation)
-        dx, dy = OBSTACLE[0] - pose.position.x, OBSTACLE[1] - pose.position.y
+        ox, oy, radius = cls.obstacle
+        dx, dy = ox - pose.position.x, oy - pose.position.y
         u = dx * math.cos(yaw) + dy * math.sin(yaw)
         v = -dx * math.sin(yaw) + dy * math.cos(yaw)
         x0, x1, y0, y1 = FOOTPRINT
         clearance = math.hypot(max(x0 - u, 0.0, u - x1),
-                               max(y0 - v, 0.0, v - y1)) - OBSTACLE[2]
-        cls.minimum_clearance = min(cls.minimum_clearance, clearance)
+                               max(y0 - v, 0.0, v - y1)) - radius
+        if clearance < cls.minimum_clearance:
+            cls.minimum_clearance = clearance
+            twist = msg.twist.twist
+            cls.minimum_clearance_pose = (
+                pose.position.x, pose.position.y, yaw, twist.linear.x, twist.angular.z,
+            )
 
-    def test_e2e06_avoids_scan_only_obstacle(self) -> None:
+    def assert_avoids_circle(self, target: tuple[float, float]) -> None:
         type(self).minimum_clearance = math.inf
+        type(self).minimum_clearance_pose = None
         self.assertTrue(self.navigate.wait_for_server(timeout_sec=60))
         self.seed_localization()
-        self.inject(scan_obstacle=list(OBSTACLE))
-        handle = self.start_driving(TARGET)
-        self.assert_arrives(handle, TARGET, timeout=120)
-        self.assertGreaterEqual(self.minimum_clearance, MIN_CLEARANCE_M)
+        self.inject(scan_obstacle=list(self.obstacle))
+        handle = self.start_driving(target)
+        self.assert_arrives(handle, target, timeout=120)
+        self.assertGreaterEqual(
+            self.minimum_clearance, MIN_CLEARANCE_M,
+            f'circle={self.obstacle}; closest (x, y, yaw, linear, angular)='
+            f'{self.minimum_clearance_pose}',
+        )
+
+
+class TestObstacleAvoidance(ObstacleProbe):
+
+    def test_e2e06_avoids_scan_only_obstacle(self) -> None:
+        self.assert_avoids_circle(TARGET)
 
 
 @launch_testing.post_shutdown_test()

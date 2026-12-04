@@ -25,6 +25,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(static_costmap test/test_static_costmap.py)
   ament_add_pytest_test(tf_pose test/test_tf_pose.py
     ENV ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1)
+  ament_add_pytest_test(node_shutdown test/test_node_shutdown.py
+    ENV ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1)
   ament_add_pytest_test(waypoint_runner test/test_waypoint_runner.py
     ENV ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1)
   ament_add_pytest_test(stop_zone_gate test/test_stop_zone_gate.py
