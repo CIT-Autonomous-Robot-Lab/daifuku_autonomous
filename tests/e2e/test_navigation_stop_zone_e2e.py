@@ -12,9 +12,11 @@
 # limitations under the License.
 """地図上の停止ゾーンで機体が止まり、再開で同じゴールへ進む."""
 
+import os
 from pathlib import Path
 import tempfile
 
+from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import Twist
 from launch import LaunchDescription
 import launch_testing
@@ -22,19 +24,33 @@ from nav_msgs.msg import Odometry
 import numpy as np
 import pytest
 from std_msgs.msg import Empty
+import yaml
 
 import test_navigation_e2e as suite
 from world import read_map, write_map
 
 ZONE_X = (1.5, 2.5)
 TARGET = (3.4, 0.5)
+REPRODUCE_EMCL2 = os.getenv('E2E_STOP_ZONE_EMCL2') == '1'
 
 
 @pytest.mark.launch_test
 @pytest.mark.skipif(suite.GAZEBO, reason='synthetic stop mask')
 def generate_test_description() -> LaunchDescription:
     TestStopZone.map_yaml, mask = stop_zone_map()
-    return suite.navigation_stack(TestStopZone.map_yaml, {'stop_zone_mask': str(mask)})
+    arguments = {'stop_zone_mask': str(mask)}
+    if not REPRODUCE_EMCL2:
+        # Use scan-time odometry with zero motion noise to isolate the stop gate.
+        # The legacy emcl2 test can still be replayed with E2E_STOP_ZONE_EMCL2.
+        config = Path(get_package_share_directory('daifuku_config'))
+        amcl = yaml.safe_load((config / 'localization/amcl.yaml').read_text())
+        params = amcl['amcl']['ros__parameters']
+        params.update(alpha1=0.0, alpha2=0.0, alpha3=0.0, alpha4=0.0,
+                      recovery_alpha_fast=0.0, recovery_alpha_slow=0.0)
+        fixture = mask.with_name('amcl.yaml')
+        fixture.write_text(yaml.safe_dump(amcl))
+        arguments.update(localization='amcl', amcl_params_file=str(fixture))
+    return suite.navigation_stack(TestStopZone.map_yaml, arguments)
 
 
 def stop_zone_map() -> tuple[Path, Path]:
@@ -65,7 +81,10 @@ class TestStopZone(suite.NavigationProbe):
 
     def test_e2e07_stops_in_zone_and_resumes_same_goal(self) -> None:
         self.assertTrue(self.navigate.wait_for_server(timeout_sec=60))
-        self.seed_localization()
+        if REPRODUCE_EMCL2:
+            self.seed_localization()
+        else:
+            self.seed_localization(variances=(0.0, 0.0))
         commands: list[Twist] = []
         last_forward: tuple[float, float] | None = None
         gate_zero_x: float | None = None

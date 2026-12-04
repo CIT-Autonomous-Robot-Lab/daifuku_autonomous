@@ -445,7 +445,10 @@ class NavigationProbe(unittest.TestCase):
         goal.pose.pose.orientation.w = math.cos(yaw / 2.0)
         return goal
 
-    def seed_localization(self, pose: tuple[float, float, float] = START) -> None:
+    def seed_localization(
+        self, pose: tuple[float, float, float] = START,
+        *, variances: tuple[float, float] = (0.04, 0.03),
+    ) -> None:
         self.spin_until(lambda: self.truth is not None, 30, 'ground truth')
         self.spin_until(
             lambda: self.initial_pose.get_subscription_count() > 0, 30, 'initialpose subscriber',
@@ -455,8 +458,8 @@ class NavigationProbe(unittest.TestCase):
         seed.pose.pose.position.x, seed.pose.pose.position.y = pose[0], pose[1]
         seed.pose.pose.orientation.z = math.sin(pose[2] / 2.0)
         seed.pose.pose.orientation.w = math.cos(pose[2] / 2.0)
-        seed.pose.covariance[0] = seed.pose.covariance[7] = 0.04
-        seed.pose.covariance[35] = 0.03
+        seed.pose.covariance[0] = seed.pose.covariance[7] = variances[0]
+        seed.pose.covariance[35] = variances[1]
         self.initial_pose.publish(seed)
         self.spin_until(self.localized, 30, 'localization convergence')
 
