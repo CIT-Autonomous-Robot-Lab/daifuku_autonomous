@@ -18,6 +18,7 @@ import time
 from typing import Callable
 
 from action_msgs.msg import GoalStatus
+from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs import msg as nav2_msg
 from nav2_msgs.action import FollowWaypoints, NavigateToPose
@@ -318,20 +319,27 @@ def test_cancel_clears_resume_even_if_pending_goal_is_rejected(
     assert harness.goals == [[0.0, 1.0]]
 
 
-@pytest.mark.parametrize('action_type,action_name', [
-    (FollowWaypoints, 'follow_waypoints'),
-    (NavigateToPose, 'navigate_to_pose'),
+@pytest.mark.parametrize('system,action_type,action_name,prior_reply_pending', [
+    (True, FollowWaypoints, 'follow_waypoints', False),
+    (True, NavigateToPose, 'navigate_to_pose', False),
+    (False, NavigateToPose, 'navigate_to_pose', True),
+], indirect=['system'], ids=[
+    'external-waypoints', 'external-single-goal', 'earlier-reply-pending',
 ])
 def test_reconnected_panel_can_cancel_a_goal_sent_by_another_client(
     system, action_type: type[FollowWaypoints] | type[NavigateToPose], action_name: str,
+    prior_reply_pending: bool,
 ) -> None:
-    _, harness, spin_until = system
+    runner, harness, spin_until = system
     harness.hold = harness.accept_cancels = True
 
     async def execute_pose(handle: ServerGoalHandle) -> NavigateToPose.Result:
         harness.active_goal = handle
         await harness.release
-        handle.canceled()
+        if handle.is_cancel_requested:
+            handle.canceled()
+        else:
+            handle.abort()
         return NavigateToPose.Result()
 
     pose_server = ActionServer(
@@ -341,8 +349,37 @@ def test_reconnected_panel_can_cancel_a_goal_sent_by_another_client(
     origin = ActionClient(harness, action_type, action_name)
     panel = Node('reconnected_waypoint_panel')
     cancel = panel.create_publisher(Empty, 'waypoint/cancel', 10)
+    received, reply = Future(), Future()
+    pending_replies = 0
+
+    async def hold_reply(
+        _request: CancelGoal.Request, response: CancelGoal.Response,
+    ) -> CancelGoal.Response:
+        nonlocal pending_replies
+        pending_replies += 1
+        if not received.done():
+            received.set_result(None)
+        await reply
+        pending_replies -= 1
+        return response
+
+    slow_server = None
+    result = None
     try:
         spin_until(origin.server_is_ready, action_name)
+        spin_until(lambda: cancel.get_subscription_count() > 0, 'reconnected cancel publisher')
+        if prior_reply_pending:
+            slow_server = harness.create_service(
+                CancelGoal, 'follow_waypoints/_action/cancel_goal', hold_reply,
+                callback_group=ReentrantCallbackGroup(),
+            )
+            spin_until(runner._cancel_clients['follow_waypoints'].service_is_ready,
+                       'delayed waypoint cancel service')
+            cancel.publish(Empty())
+            spin_until(received.done, 'first waypoint cancellation received')
+            spin_until(lambda: 'navigate_to_pose' not in runner._cancel_calls,
+                       'first pose cancel answered before sending a pose goal')
+
         poses = route([0, 1]).poses
         goal = (FollowWaypoints.Goal(poses=poses) if action_type is FollowWaypoints
                 else NavigateToPose.Goal(pose=poses[-1]))
@@ -351,14 +388,20 @@ def test_reconnected_panel_can_cancel_a_goal_sent_by_another_client(
         assert sent.result().accepted
         result = sent.result().get_result_async()
         spin_until(lambda: harness.active_goal is not None, 'external goal executing')
-        spin_until(lambda: cancel.get_subscription_count() > 0, 'reconnected cancel publisher')
-
         cancel.publish(Empty())
         spin_until(lambda: harness.active_goal.is_cancel_requested, 'external goal canceling')
         harness.release.set_result(None)
         spin_until(result.done, 'external goal result')
         assert result.result().status == GoalStatus.STATUS_CANCELED
     finally:
+        if result is not None and not result.done():
+            if not harness.release.done():
+                harness.release.set_result(None)
+            spin_until(result.done, 'external goal cleanup')
+        if slow_server is not None:
+            reply.set_result(None)
+            spin_until(lambda: pending_replies == 0, 'delayed cancel service cleanup')
+            harness.destroy_service(slow_server)
         panel.destroy_node()
         origin.destroy()
         pose_server.destroy()

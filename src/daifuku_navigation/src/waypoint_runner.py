@@ -146,10 +146,13 @@ class WaypointRunner(Node):
             self._next = 0
             self._report('Canceled paused tour')
 
-        if self._cancel_calls:
-            return
         self._cancel_accepted = False
         for name, client in self._cancel_clients.items():
+            # Another client may have started a goal since the previous click.
+            # Keep only the new reply, but send a fresh request to every ready server.
+            previous = self._cancel_calls.pop(name, None)
+            if previous is not None:
+                client.remove_pending_request(previous)
             if client.service_is_ready():
                 # An empty goal_info matches goals from other clients too.
                 future = client.call_async(CancelGoal.Request())
