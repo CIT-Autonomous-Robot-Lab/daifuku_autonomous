@@ -12,7 +12,7 @@
 # limitations under the License.
 """公開入口 navigation.vtc.launch.py を偽ロボットまたは Gazebo で走らせる E2E."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import math
 import os
 from pathlib import Path
@@ -84,20 +84,25 @@ HOLD_STOPPED_S = 1.0
 MAX_STOP_S = 2.0
 # 実機の自前ドライバの設定。偽ロボットも同じ猶予で指令断を止める。
 DRIVER_YAML = HERE.parents[1] / 'src/daifuku_config/robot/robot/raspicat_driver.yaml'
-# generate_test_description が書いた地図。テストは同じプロセスで走る。
-MAP_YAML: Path | None = None
 
 
 @pytest.mark.launch_test
 def generate_test_description():
-    global MAP_YAML
     if GAZEBO:
         workdir = Path(os.environ['E2E_GAZEBO_WORK'])
-        MAP_YAML = workdir / 'e2e_map.yaml'
+        map_yaml = workdir / 'e2e_map.yaml'
     else:
         workdir = Path(tempfile.mkdtemp(prefix='daifuku_e2e_'))
-        MAP_YAML = write_map(workdir)
-    map_yaml = str(MAP_YAML)
+        map_yaml = write_map(workdir)
+    TestNavigationEndToEnd.map_yaml = map_yaml
+    return navigation_stack(map_yaml)
+
+
+def navigation_stack(
+    map_path: Path, arguments: Mapping[str, str] | None = None,
+) -> LaunchDescription:
+    """公開入口と、通常の E2E と同じ駆動経路を起動する."""
+    map_yaml = str(map_path)
     entry = os.path.join(
         get_package_share_directory('daifuku_bringup'), 'launch', 'navigation.vtc.launch.py',
     )
@@ -111,6 +116,7 @@ def generate_test_description():
             # nix の laser_filters はプラグインを読めないので、有効にすると /scan が出ない
             # (README の既知の問題)。
             'scan_filter_enabled': 'false',
+            **(arguments or {}),
         }.items(),
     )
     # 実機と同じく、自律側の /cmd_vel_smooth を twist_mux が仲裁してドライバへ渡す。
@@ -121,7 +127,7 @@ def generate_test_description():
         ), {'use_sim_time': GAZEBO}],
         remappings=[('cmd_vel_out', 'cmd_vel_mux')],
     )
-    robot = gazebo_nodes(workdir) if GAZEBO else fake_robot_nodes(map_yaml)
+    robot = gazebo_nodes(map_path.parent) if GAZEBO else fake_robot_nodes(map_yaml)
     return LaunchDescription([
         *robot,
         twist_mux,
@@ -202,8 +208,10 @@ def angle_diff(a: float, b: float) -> float:
     return abs(math.atan2(math.sin(a - b), math.cos(a - b)))
 
 
-class TestNavigationEndToEnd(unittest.TestCase):
-    """テストは名前順に走り、前のテストが残した機体の状態を引き継ぐ."""
+class NavigationProbe(unittest.TestCase):
+    """公開起動したスタックを ROS と真値で観測する."""
+
+    map_yaml: Path
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -212,7 +220,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
             'e2e_probe', parameter_overrides=[Parameter('use_sim_time', value=GAZEBO)],
         )
         cls.truth: Odometry | None = None
-        cls.grid: Grid = read_map(MAP_YAML)
+        cls.grid: Grid = read_map(cls.map_yaml)
         # 機体の外形が壁に掛かった最初の真値の姿勢。偽ロボットには衝突判定が無い。
         cls.collision: tuple[float, float, float] | None = None
         # 真値の累積走行距離。各テストが走り始める前に 0 に戻す。
@@ -345,14 +353,36 @@ class TestNavigationEndToEnd(unittest.TestCase):
     def assert_no_collision(self) -> None:
         self.assertIsNone(self.collision, 'robot footprint overlapped a wall at (x, y, yaw)')
 
-    def assert_stays_stopped(self, what: str) -> None:
-        self.spin_until(self.truth_stopped, 3, f'stop {what}')
-        stopped_at = time.monotonic()
-        while time.monotonic() - stopped_at < HOLD_STOPPED_S:
-            rclpy.spin_once(self.node, timeout_sec=0.1)
+    def assert_stays_stopped(
+        self, what: str, check_sample: Callable[[Odometry], None] | None = None,
+    ) -> None:
+        def stamp() -> int:
+            truth = self.truth
+            return Time.from_msg(truth.header.stamp).nanoseconds if truth is not None else 0
+
+        self.spin_until(
+            lambda: self.truth is not None and self.truth_stopped(), 3, f'stop {what}',
+        )
+        previous = stamp()
+        self.spin_until(lambda: stamp() > previous, 1, f'fresh ground truth during stop {what}')
+        first = previous = stamp()
+        started = time.monotonic()
+        while True:
+            truth = self.truth
+            assert truth is not None
             self.assertTrue(
                 self.truth_stopped(), f'robot moved again {what}: {self.truth_speed()}',
             )
+            if check_sample is not None:
+                check_sample(truth)
+            elapsed = time.monotonic() - started
+            if previous - first >= HOLD_STOPPED_S * 1e9 and elapsed >= HOLD_STOPPED_S:
+                return
+            self.spin_until(
+                lambda: stamp() > previous, min(1.0, 5.0 - elapsed),
+                f'fresh ground truth during stop {what}',
+            )
+            previous = stamp()
 
     def truth_stopped(self) -> bool:
         if GAZEBO:
@@ -407,6 +437,25 @@ class TestNavigationEndToEnd(unittest.TestCase):
         goal.pose.pose.orientation.w = 1.0
         return goal
 
+    def seed_localization(self) -> None:
+        self.spin_until(lambda: self.truth is not None, 30, 'ground truth')
+        self.spin_until(
+            lambda: self.initial_pose.get_subscription_count() > 0, 30, 'initialpose subscriber',
+        )
+        seed = PoseWithCovarianceStamped()
+        seed.header.frame_id = 'map'
+        seed.pose.pose.position.x, seed.pose.pose.position.y = START[0], START[1]
+        seed.pose.pose.orientation.z = math.sin(START[2] / 2.0)
+        seed.pose.pose.orientation.w = math.cos(START[2] / 2.0)
+        seed.pose.covariance[0] = seed.pose.covariance[7] = 0.04
+        seed.pose.covariance[35] = 0.03
+        self.initial_pose.publish(seed)
+        self.spin_until(self.localized, 30, 'localization convergence')
+
+
+class TestNavigationEndToEnd(NavigationProbe):
+    """テストは名前順に走り、前のテストが残した機体の状態を引き継ぐ."""
+
     def test_01_stack_starts_from_public_entry(self):
         # Given: 公開入口と偽ロボットだけを立てた。
         # Then: 計画用地図が届き、VI の巡回と単発移動のサーバが応答する。
@@ -425,21 +474,7 @@ class TestNavigationEndToEnd(unittest.TestCase):
             self.assertTrue(result.success, result.message)
 
     def test_02_localization_converges_from_initial_pose(self):
-        # Given: 運用と同じく RViz 相当の初期姿勢を与える。
-        self.spin_until(
-            lambda: self.initial_pose.get_subscription_count() > 0, 30, 'initialpose subscriber',
-        )
-        seed = PoseWithCovarianceStamped()
-        seed.header.frame_id = 'map'
-        seed.pose.pose.position.x, seed.pose.pose.position.y = START[0], START[1]
-        seed.pose.pose.orientation.z = math.sin(START[2] / 2.0)
-        seed.pose.pose.orientation.w = math.cos(START[2] / 2.0)
-        seed.pose.covariance[0] = seed.pose.covariance[7] = 0.04
-        seed.pose.covariance[35] = 0.03
-        self.initial_pose.publish(seed)
-
-        # Then: 推定 map→base_footprint が真値に一致する。
-        self.spin_until(self.localized, 30, 'localization convergence')
+        self.seed_localization()
 
     def test_03_reaches_goal(self):
         # 偽ロボットでは仕切りの向こうへ、Gazebo では開けた区間へゴールを送る。

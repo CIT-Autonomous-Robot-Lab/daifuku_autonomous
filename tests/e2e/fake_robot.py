@@ -45,6 +45,7 @@ FAULTS = {
     'fault_odom_drop': False,  # /odom と odom→base_footprint を止める
     'fault_cmd_delay': 0.0,  # [s] 指令が車輪に効くまでの遅れ (モータドライバの応答遅れ)
     'fault_odom_scale': 1.0,  # オドメトリの移動量の倍率 (車輪の滑り・径の誤差)
+    'scan_obstacle': [0.0, 0.0, 0.0],  # 地図に無い円柱 (x, y, 半径) [m]
     # 設定した瞬間に真の姿勢を (dx, dy, dyaw) だけ動かす。オドメトリには現れない (誘拐)
     'fault_shift': [0.0, 0.0, 0.0],
 }
@@ -173,9 +174,17 @@ class FakeRobot(Node):
             return
         captured = self.get_clock().now()
         available_at = time.monotonic()
-        ranges = raycast(
-            self._grid, self._x, self._y, self._angles + self._yaw, SCAN_RANGE[1],
-        )
+        angles = self._angles + self._yaw
+        ranges = raycast(self._grid, self._x, self._y, angles, SCAN_RANGE[1])
+        ox, oy, radius = self._faults['scan_obstacle']
+        if radius > 0.0:
+            dx, dy = ox - self._x, oy - self._y
+            along = dx * np.cos(angles) + dy * np.sin(angles)
+            across = -dx * np.sin(angles) + dy * np.cos(angles)
+            chord = np.sqrt(np.maximum(0.0, radius**2 - across**2))
+            hit = np.where((np.abs(across) <= radius) & (along + chord >= 0.0),
+                           np.maximum(along - chord, 0.0), np.inf)
+            ranges = np.minimum(ranges, np.where(hit <= SCAN_RANGE[1], hit, np.inf))
         scan = LaserScan()
         age = Duration(seconds=self._faults['fault_scan_age'])
         scan.header.stamp = (captured - age).to_msg()
