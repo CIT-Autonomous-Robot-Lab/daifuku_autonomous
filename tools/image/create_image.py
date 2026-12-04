@@ -738,16 +738,21 @@ def yaml_block(items: list[str], indent: int) -> str:
 
 def render_network_config(args) -> str:
     lines = ["version: 2", "ethernets:", "  eth0:", "    optional: true"]
-    if args.ip.lower() == "dhcp":
+    wired_dhcp = args.ip.lower() == "dhcp"
+    wired_gateway = args.gateway and args.gateway.lower() != "none"
+    prefer_wifi = args.wifi_ssid and not wired_dhcp and wired_gateway
+    if wired_dhcp:
         lines.append("    dhcp4: true")
     else:
         address = args.ip if "/" in args.ip else f"{args.ip}/24"
         lines.append("    dhcp4: false")
         lines.append(f"    addresses: [{address}]")
-        if args.gateway and args.gateway.lower() != "none":
+        if wired_gateway:
             lines.append("    routes:")
             lines.append("      - to: default")
             lines.append(f"        via: {args.gateway}")
+            if prefer_wifi:
+                lines.append("        metric: 1000")
         if args.dns and args.dns.lower() != "none":
             servers = ", ".join(args.dns.split(","))
             lines.append("    nameservers:")
@@ -763,9 +768,10 @@ def render_network_config(args) -> str:
             "  wlan0:",
             "    optional: true",
             "    dhcp4: true",
-            "    access-points:",
-            f"      {json.dumps(args.wifi_ssid)}:",
         ]
+        if prefer_wifi:
+            lines += ["    dhcp4-overrides:", "      route-metric: 600"]
+        lines += ["    access-points:", f"      {json.dumps(args.wifi_ssid)}:"]
         if args.wifi_password:
             lines.append(f"        password: {json.dumps(args.wifi_password)}")
     return "\n".join(lines) + "\n"
@@ -851,6 +857,7 @@ def render_provision_env(args) -> str:
         "DAIFUKU_REPO_REF": args.repo_ref,
         "DAIFUKU_ROS_DOMAIN_ID": str(args.ros_domain_id),
         "DAIFUKU_ROBOT_IP": args.ip.split("/")[0] if args.ip.lower() != "dhcp" else "",
+        "DAIFUKU_NTP_SERVER": args.ntp_server or "",
         "DAIFUKU_BUILD_JOBS": str(args.build_jobs),
         "DAIFUKU_SWAP_MB": str(args.swap_mb),
         "DAIFUKU_WITH_RTMOUSE": "1" if args.with_rtmouse else "0",
@@ -1124,6 +1131,10 @@ def add_configure_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--wifi-ssid", default=None, help="保守用wlan0のSSID")
     parser.add_argument("--wifi-password", default=None, help="保守用wlan0のパスフレーズ")
+    parser.add_argument(
+        "--ntp-server",
+        help="Chronyの同期先をこのホストだけにする（省略時は既存設定を維持）",
+    )
     parser.add_argument("--timezone", default="Asia/Tokyo", help="タイムゾーン（既定: Asia/Tokyo）")
     parser.add_argument(
         "--ros-domain-id",
@@ -1212,6 +1223,9 @@ def apply_model_defaults(args) -> None:
         )
     if args.model == "pi5" and args.release.startswith("22.04"):
         die("Ubuntu 22.04 は Raspberry Pi 5 で起動しません。--release 24.04 以降を指定してください。")
+    ntp_server = getattr(args, "ntp_server", None)
+    if ntp_server is not None and not re.fullmatch(r"[A-Za-z0-9:][A-Za-z0-9.:-]*", ntp_server):
+        die("--ntp-server にホスト名またはIPアドレスを1つ指定してください。")
     apply_network_defaults(args)
 
 

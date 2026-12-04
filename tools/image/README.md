@@ -4,8 +4,8 @@
 ベースイメージの取得からカードへの書き込み、初回起動時のホスト側セットアップまでを
 まとめて扱います。
 
-すでに動いているマシンへROS 2環境を足したいだけなら[`tools/setup/`](../setup/)を
-使ってください。こちらは「まだOSが入っていないカード」が対象です。
+すでに動いているマシンへROS 2環境を足したいだけなら[開発環境のセットアップ](../../docs/setup/README.md)を
+参照してください。こちらは「まだOSが入っていないカード」が対象です。
 
 ## ファイル構成
 
@@ -94,13 +94,10 @@ python tools\image\create_image.py all --model pi4 --device 2 --ssh-key $HOME\.s
 > 閉じている場合は`--wifi-ssid`で保守用の経路を用意するか、あとから
 > `provision.sh`を手で実行します。
 >
-> **ロボットLANにルータが無いなら`--gateway none`も要ります。**`--wifi-ssid`を足す
-> だけでは直りません。eth0の静的デフォルトルートはwlan0のDHCPルート（メトリック600）
-> より優先されるので、届かない`.1`宛のまま残ると外へ出られず、`provision.sh`は
-> 「ネットワークの疎通を待つ」で足踏みしてapt・git・Dockerが全部失敗します。
-> なお`192.168.1.1`は[開発ホストのアドレス](../../docs/setup/network.md#固定ip)で、
-> そちらが上がっていて転送設定済みなら中継してくれますが、Piの初回起動時にPCが
-> つながっている保証は無いので、既定は`none`のままにしておくのが安全です。
+> 固定IPのeth0にゲートウェイを置き、`--wifi-ssid`も指定すると、デフォルトルートは
+> wlan0（メトリック600）を優先し、eth0（1000）を予備にします。ロボットLANで
+> パケットを中継する機器がなければ、`--gateway none`を明示してください。
+> RViz PCをNTPサーバーとして使うだけなら、PCをゲートウェイにする必要はありません。
 
 ### 3. Piを起動する
 
@@ -140,6 +137,7 @@ docker compose up -d
 | `--ip` | `192.168.1.50` | eth0の固定IP。`dhcp`でDHCP |
 | `--gateway` / `--dns` | `--ip`と同一サブネットの`.1` | デフォルトゲートウェイとDNS。`none`で置かない |
 | `--wifi-ssid` / `--wifi-password` | なし | 保守用wlan0 |
+| `--ntp-server` | なし | Chronyの同期先を指定した1台に切り替える。例: `192.168.1.1` |
 | `--ros-domain-id` | `90` | `ROS_DOMAIN_ID` |
 | `--build-jobs` | pi4は`1`、pi5は`2` | `docker compose build`の並列数 |
 | `--swap-mb` | pi4は`2048`、pi5は`0` | ディスク上のスワップファイル。`0`で作らない。Pi 5のzram容量とは別 |
@@ -243,8 +241,8 @@ SDカードリーダーによっては内蔵ディスク扱いになります。
 `config.txt`への`dtoverlay=`行の追記はどちらも`provision.sh`が機体で行います
 （[`docs/setup/raspberry-pi-5.md`](../../docs/setup/raspberry-pi-5.md)）。
 
-ROS 2 Humbleのネイティブ環境（[`tools/setup/`](../setup/)）はUbuntu 22.04が
-前提なので、Pi 5では使えません。Pi 5ではDockerを使ってください。
+ROS 2 Humbleのネイティブ環境はUbuntu 22.04が前提なので、Ubuntu 24.04の
+Pi 5では[Docker](../../docs/setup/raspberry-pi-5.md#2-起動する)を使ってください。
 
 ## provision.shを単体で使う
 
@@ -287,6 +285,7 @@ Pi側
 | パス | 内容 |
 |---|---|
 | `/etc/daifuku/provision.env` | `provision.sh`が読む設定値 |
+| `/etc/chrony/chrony.conf` | `--ntp-server`指定時のみ同期先を変更 |
 | `/etc/sysctl.d/60-ros2-dds.conf` | UDP受信バッファ16MB |
 | `/etc/sysctl.d/61-daifuku-swappiness.conf` | ディスク上のスワップファイルを使う場合のみ `vm.swappiness=10` |
 | `/etc/systemd/zram-generator.conf.d/70-daifuku-pi5.conf` | Pi 5のzramスワップ（2＋3 GiB、LZ4、優先度100）。次回起動で有効 |
