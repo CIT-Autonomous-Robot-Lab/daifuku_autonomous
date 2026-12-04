@@ -15,8 +15,5 @@ src/daifuku_config/site text eol=lf
 # 点群地図の pcd は ASCII ヘッダのあとに DATA binary が続く。判定に任せず名指しでバイナリ。
 *.pcd binary
 # つくば2026の大きなPGMだけはGit LFSで保持する。
-src/daifuku_maps/maps/tsukuba2026/tsukuba2026.pgm filter=lfs diff=lfs merge=lfs -text
-src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified.pgm filter=lfs diff=lfs merge=lfs -text
-src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified_030m.pgm filter=lfs diff=lfs merge=lfs -text
-src/daifuku_maps/maps/tsukuba2026/tsukuba2026_navigation_roadway_side_only*.pgm filter=lfs diff=lfs merge=lfs -text
-src/daifuku_maps/maps/tsukuba2026/tsukuba2026_path.pgm filter=lfs diff=lfs merge=lfs -text
+src/daifuku_maps/maps/tsukuba2026/*.pgm filter=lfs diff=lfs merge=lfs -text
+src/daifuku_maps/source/tsukuba2026/*.pgm filter=lfs diff=lfs merge=lfs -text

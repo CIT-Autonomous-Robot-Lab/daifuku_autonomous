@@ -1,8 +1,8 @@
 # 提供された2026地図を使う。2025や旧GLIM地図の順路は共用しない。
 site:
   map:
-    navigation: tsukuba2026/tsukuba2026_modified.yaml  # /map: 0.20 mの編集済み原図
-    localization: tsukuba2026/tsukuba2026.yaml  # /map_loc: 提供された元地図
+    navigation: tsukuba2026/tsukuba2026_navigation_020m.yaml  # /map: 編集済み地図の0.20 m版
+    localization: tsukuba2026/tsukuba2026_localization_020m.yaml  # /map_loc: 未編集地図の0.20 m版
     pointcloud: tsukuba2026/tsukuba2026.pcd
 
 daifuku_perception:

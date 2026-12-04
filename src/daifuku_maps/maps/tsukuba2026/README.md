@@ -1,7 +1,9 @@
 # tsukuba2026
 
-2026-11-22に提供された0.05 mの地図（`20261122.zip`）を使う。
-元画像・編集画像を4×4セルの最小画素値で0.2 mへ縮小し、障害物を残す。実寸と原点は保つ。
+`20261122.zip` の0.05 m原図を [source/tsukuba2026](../../source/tsukuba2026/) に置く。
+`tsukuba2026_localization_005m.*` は未編集、`tsukuba2026_navigation_005m.*` は編集済みの原図。
+原図は地図の生成用で、ROSパッケージにはインストールしない。
+それぞれ4×4セルの最小画素値で0.20 mへ縮小し、障害物を残す。実寸と原点は保つ。
 比較用の0.30 m版は、編集済みの0.05 m原図から直接、6×6セルの最小画素値で縮小する。
 縮小倍率で割り切れない端は白（255）で補ってから縮小した。
 XCFは編集用なので配置しない。
@@ -9,12 +11,12 @@ PGMはGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`�
 
 | 用途 | ファイル |
 | --- | --- |
-| 計画用 `/map` | `tsukuba2026_modified.yaml` / `tsukuba2026_modified.pgm` |
-| 比較用の0.30 m版 | `tsukuba2026_modified_030m.yaml` / `tsukuba2026_modified_030m.pgm` |
+| 計画用 `/map`（0.20 m） | `tsukuba2026_navigation_020m.yaml` / `.pgm` |
+| 2D自己位置推定用 `/map_loc`（0.20 m） | `tsukuba2026_localization_020m.yaml` / `.pgm` |
+| 比較用の計画地図（0.30 m） | `tsukuba2026_navigation_030m.yaml` / `.pgm` |
 | 車道側の計画用地図（0.30 m） | `tsukuba2026_navigation_roadway_side_only_030m.yaml` / `.pgm` |
 | 経路線に沿うコスト地図（0.30 m） | `tsukuba2026_path_costmap_030m.yaml` / `.png` |
-| 車道側の原図・経路線（0.05 m） | `tsukuba2026_navigation_roadway_side_only.pgm` / `tsukuba2026_path.pgm` |
-| 2D自己位置推定用 `/map_loc` | `tsukuba2026.yaml` / `tsukuba2026.pgm` |
+| 車道側の原図・経路線（0.05 m） | `tsukuba2026_navigation_roadway_side_only_005m.pgm` / `tsukuba2026_path_centerline_005m.pgm` |
 | EMCL3D自己位置推定用 | `tsukuba2026.pcd` |
 | 順路 | `../../waypoints/waypoints_tsukuba2026_v1.1.yaml`（旧版は`_v1.0`） |
 
@@ -25,7 +27,7 @@ VIは`map_scale: 1`で0.20 mをそのまま使う。Pi 5のセンサー再生試
 以前のGLIM地図・市役所参照経路とは座標が異なるため共用しない。
 
 車道側の地図も同じ原点を使い、0.05 m 原図を 6×6 セルの最小画素値で 0.30 m に縮小した。
-`tsukuba2026_path.pgm` は白地に描かれた経路線で、占有地図やウェイポイントではない。
+`tsukuba2026_path_centerline_005m.pgm` は白地に描かれた経路線で、占有地図やウェイポイントではない。
 コストは、原図から抽出した中心線の最寄りセルまでの直線距離を 0.30 m 単位で切り捨てて決める。
 距離 0〜5 セルのコストは順に `0, 0, 6, 21, 42, 60` とする。
 5 セル以遠は `60` のままとし、車道側地図で通行不可のセルは `255` とする。

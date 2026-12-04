@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 
 from .vtc.runtime import REPO, SIMULATOR
 
-MAP = REPO / "src/daifuku_maps/maps/tsukuba2026/tsukuba2026_modified_030m.yaml"
+MAP = REPO / "src/daifuku_maps/maps/tsukuba2026/tsukuba2026_navigation_030m.yaml"
 WORLD_NAME = "tsukuba2026"
 WALL_HEIGHT = 2.0
 DEFAULT_OUTPUT = SIMULATOR / "runs" / "tsukuba2026-world"
