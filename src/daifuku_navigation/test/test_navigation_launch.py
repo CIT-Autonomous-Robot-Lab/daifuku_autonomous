@@ -17,10 +17,8 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from daifuku_config import layers, params
-from launch import LaunchContext, LaunchDescription
-from launch.actions import (
-    DeclareLaunchArgument, GroupAction, OpaqueFunction, SetLaunchConfiguration,
-)
+from launch import LaunchContext
+from launch.actions import DeclareLaunchArgument, GroupAction, SetLaunchConfiguration
 from launch.utilities import perform_substitutions
 from launch_ros.actions import Node
 import pytest
@@ -64,14 +62,6 @@ def _load(source):
     return module
 
 
-def _navigation_nodes(description: LaunchDescription, context: LaunchContext) -> list[Node]:
-    group = next(action for action in description.entities if isinstance(action, GroupAction))
-    nodes = [action for action in group.get_sub_entities() if isinstance(action, Node)]
-    planner = next(action for action in group.get_sub_entities()
-                   if isinstance(action, OpaqueFunction))
-    return [*nodes, *planner.execute(context)]
-
-
 @pytest.mark.parametrize('backend,publish_tf,pose_topic,max_age', [
     ('vi', True, 'initialpose', 0.0), ('emcl2', False, 'vi_pose_from_tf', 0.5),
     ('emcl3d', False, 'vi_pose_from_tf', 1.0), ('amcl', False, 'vi_pose_from_tf', 0.5),
@@ -93,7 +83,8 @@ def test_navigation_has_one_vi_with_selected_tf_owner(
     for action in description.entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
-    nodes = _navigation_nodes(description, context)
+    group = next(action for action in description.entities if isinstance(action, GroupAction))
+    nodes = [action for action in group.get_sub_entities() if isinstance(action, Node)]
     # When: the one VI node resolves its parameters, without starting a process.
     planners = [node for node in nodes if node.node_package == 'vi_planner']
     assert len(planners) == 1
@@ -136,7 +127,8 @@ def test_navigation_resolves_static_costmap_publisher_and_vip_topic_together(
     for action in description.entities:
         if isinstance(action, DeclareLaunchArgument):
             action.execute(context)
-    nodes = _navigation_nodes(description, context)
+    group = next(action for action in description.entities if isinstance(action, GroupAction))
+    nodes = [action for action in group.get_sub_entities() if isinstance(action, Node)]
 
     sender = next(node for node in nodes if node.node_executable == 'static_costmap.py')
     planner = next(node for node in nodes if node.node_package == 'vi_planner')
@@ -222,7 +214,8 @@ def test_stop_mask_routes_autonomous_commands_without_a_bypass(
     if smooth:
         default = Path(get_package_share_directory('daifuku_maps')) / 'maps/stop_zones_blank.pgm'
         assert context.launch_configurations['stop_zone_mask'] == str(mask if enabled else default)
-    nodes = _navigation_nodes(description, context)
+    group = next(action for action in description.entities if isinstance(action, GroupAction))
+    nodes = [action for action in group.get_sub_entities() if isinstance(action, Node)]
     active = [node for node in nodes if node.condition is None or node.condition.evaluate(context)]
     assert sum(node.node_executable == 'stop_zone_gate.py' for node in active) == int(smooth)
     planner = next(node for node in active if node.node_package == 'vi_planner')

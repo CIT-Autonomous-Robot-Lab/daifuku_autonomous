@@ -140,26 +140,6 @@ def test_map_components_keep_lifecycle_for_vtc_and_manual_start(
     assert backends == [expected, expected]
 
 
-def test_fixed_site_passes_explicit_recovery_mask_to_navigation(tmp_path: Path) -> None:
-    context = LaunchContext()
-    mask = str(tmp_path / 'reviewed recovery.yaml')
-    context.launch_configurations['boundary_recovery_mask'] = mask
-    for action in composition.generate_navigation('tsukuba2026').entities:
-        if isinstance(action, DeclareLaunchArgument):
-            action.execute(context)
-
-    actions = composition._assemble_navigation(context, site='tsukuba2026')
-    navigation, = [
-        child for action in actions if isinstance(action, GroupAction)
-        for child in action.get_sub_entities()
-        if isinstance(child, IncludeLaunchDescription)
-        and 'costmap_yaml' in dict(child.launch_arguments)
-    ]
-    arguments = dict(navigation.launch_arguments)
-    argument = normalize_to_list_of_substitutions(arguments['boundary_recovery_mask'])
-    assert perform_substitutions(context, argument) == mask
-
-
 @pytest.mark.parametrize('backend', ['', 'emcl2'])
 def test_dual_scan_only_runs_for_2d_localization(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend: str,

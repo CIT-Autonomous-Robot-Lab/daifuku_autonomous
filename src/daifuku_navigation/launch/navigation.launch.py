@@ -12,10 +12,7 @@
 # limitations under the License.
 """計画用地図と VI だけを起動する内部コンポーネント."""
 
-from collections.abc import Iterator, Mapping
 import os
-import re
-from typing import Final
 
 from ament_index_python.packages import get_package_share_directory
 from daifuku_config import params, value
@@ -32,12 +29,9 @@ from launch.substitutions import LaunchConfiguration as LC
 from launch.substitutions import PythonExpression
 from launch_ros.actions import Node, PushRosNamespace, SetParametersFromFile
 from launch_ros.descriptions import ParameterFile, ParameterValue
-from launch_ros.utilities import make_namespace_absolute, prefix_namespace
 from nav2_common.launch import RewrittenYaml
 
 from daifuku_navigation_launch import backends, nav2_params
-
-RECOVERY_MASK_TOPIC: Final = 'boundary_recovery_mask'
 
 
 class ExternalPoseMaxAge(Substitution):
@@ -77,48 +71,6 @@ def configure_stop_zone_mask(context: LaunchContext) -> list[SetLaunchConfigurat
     return [SetLaunchConfiguration('stop_zone_mask', mask)]
 
 
-def matching_parameters(
-    tree: Mapping[str, dict], node_name: str, namespace: str = '',
-) -> Iterator[dict]:
-    """Read ROS node selectors in the order they appear in a rewritten parameter file."""
-    for name, entry in tree.items():
-        if name == 'ros__parameters':
-            continue
-        selector = f'{namespace}/{name.strip("/")}'
-        if 'ros__parameters' in entry:
-            tokens = {'*': '/[^/]+', '**': '(?:/[^/]+)*'}
-            pattern = ''.join(tokens.get(token, '/' + re.escape(token))
-                              for token in selector.split('/') if token)
-            if re.fullmatch(pattern, node_name):
-                yield entry['ros__parameters']
-        yield from matching_parameters(entry, node_name, selector)
-
-
-def boundary_recovery_parameters(
-    context: LaunchContext, configured: ParameterFile,
-) -> dict[str, str]:
-    """Add a mask source only on explicit request; leave other ROS overrides untouched."""
-    mask = value(context, 'boundary_recovery_mask')
-    if not mask:
-        return {}
-    if not os.path.isfile(mask):
-        raise RuntimeError(f'boundary_recovery_mask YAML does not exist: {mask}')
-    if os.path.samefile(mask, value(context, 'map')):
-        raise RuntimeError('boundary_recovery_mask must not be the navigation map')
-    namespace = context.launch_configurations.get('ros_namespace', '')
-    node_name = make_namespace_absolute(prefix_namespace(namespace, 'vi_planner'))
-    vi = {}
-    for path in (value(context, 'bond_params_file'), str(configured.evaluate(context))):
-        for parameters in matching_parameters(params.load(path), node_name):
-            vi.update(parameters)
-    if value(context, 'localization') == 'vi' or vi.get(
-            'boundary_recovery_radius_m', 0.0) <= 0.0:
-        raise RuntimeError('boundary_recovery_mask requires external boundary recovery')
-    if vi.get('boundary_recovery_mask_topic', ''):
-        raise RuntimeError('boundary_recovery_mask conflicts with a configured ROS mask topic')
-    return {'boundary_recovery_mask_topic': RECOVERY_MASK_TOPIC}
-
-
 def generate_launch_description():
     root = params.config_root('daifuku_navigation')
     sim = LC('use_sim_time')
@@ -127,7 +79,6 @@ def generate_launch_description():
     static_map = PythonExpression(["'", LC('map_server_backend'), "' == 'vq'"])
     smooth = LC('velocity_smoother')
     stop_mask = LC('stop_zone_mask')
-    recovery_mask = LC('boundary_recovery_mask')
     configured = ParameterFile(RewrittenYaml(
         source_file=LC('params_file'), root_key=namespace,
         param_rewrites={'use_sim_time': sim, 'autostart': LC('autostart'),
@@ -138,33 +89,9 @@ def generate_launch_description():
         'output': 'screen', 'respawn': LC('use_respawn'), 'respawn_delay': 2.0,
         'arguments': ['--ros-args', '--log-level', LC('log_level')],
     }
-
-    def make_vi_planner(context: LaunchContext) -> list[Node]:
-        """Combine launch-owned settings with the optional recovery mask source."""
-        return [Node(
-            package='vi_planner', executable='vi_planner', name='vi_planner',
-            parameters=[configured, {
-                'use_sim_time': sim, 'standalone': True, 'follow': True,
-                'publish_tf': ParameterValue(vi_localization, value_type=bool),
-                'pose_topic': PythonExpression([
-                    "'initialpose' if ", vi_localization, " else 'vi_pose_from_tf'",
-                ]),
-                'external_pose_max_age_sec': ParameterValue(
-                    ExternalPoseMaxAge(), value_type=float,
-                ),
-                'costmap_topic': ParameterValue(StaticCostmapTopic(), value_type=str),
-                'scan_topic': LC('scan_topic'),
-                **boundary_recovery_parameters(context, configured),
-            }], remappings=tf + [('cmd_vel', PythonExpression([
-                "'cmd_vel_nav' if '", smooth,
-                "'.lower() in ('true', '1') else 'cmd_vel_smooth'",
-            ]))], **common,
-        )]
-
     return LaunchDescription([
         DeclareLaunchArgument('map'),
         DeclareLaunchArgument('costmap_yaml', default_value=''),
-        DeclareLaunchArgument('boundary_recovery_mask', default_value=''),
         DeclareLaunchArgument('map_server_backend', default_value='vq', choices=['vq', 'nav2']),
         DeclareLaunchArgument('namespace', default_value=''),
         DeclareLaunchArgument('use_namespace', default_value='false'),
@@ -193,7 +120,6 @@ def generate_launch_description():
         GroupAction([
             PushRosNamespace(namespace, condition=IfCondition(LC('use_namespace'))),
             SetParametersFromFile(LC('bond_params_file')),
-            OpaqueFunction(function=make_vi_planner),
             Node(package='vq_map_server', executable='vq_map_server_2d', name='map_server',
                  condition=IfCondition(static_map),
                  parameters=[configured, {
@@ -208,14 +134,6 @@ def generate_launch_description():
                  condition=UnlessCondition(static_map),
                  parameters=[{'use_sim_time': sim, 'autostart': LC('autostart'),
                               'node_names': ['map_server']}]),
-            Node(package='vq_map_server', executable='vq_map_server_2d',
-                 name='boundary_recovery_mask_server',
-                 condition=LaunchConfigurationNotEquals('boundary_recovery_mask', ''),
-                 parameters=[{
-                     'use_sim_time': sim,
-                     'map_path': ParameterValue(recovery_mask, value_type=str),
-                     'publish_occupancy_grid': True, 'max_occupancy_grid_cells': 100000000,
-                 }], remappings=[('~/occupancy_grid', RECOVERY_MASK_TOPIC)], **common),
             Node(package='daifuku_navigation', executable='tf_pose.py',
                  condition=UnlessCondition(vi_localization), remappings=tf,
                  parameters=[{'use_sim_time': sim}], **common),
@@ -225,6 +143,22 @@ def generate_launch_description():
                      'use_sim_time': sim,
                      'yaml_filename': ParameterValue(LC('costmap_yaml'), value_type=str),
                  }], output='screen', on_exit=Shutdown(reason='static_costmap stopped')),
+            Node(package='vi_planner', executable='vi_planner', name='vi_planner',
+                 parameters=[configured, {
+                     'use_sim_time': sim, 'standalone': True, 'follow': True,
+                     'publish_tf': ParameterValue(vi_localization, value_type=bool),
+                     'pose_topic': PythonExpression([
+                         "'initialpose' if ", vi_localization, " else 'vi_pose_from_tf'",
+                     ]),
+                     'external_pose_max_age_sec': ParameterValue(
+                         ExternalPoseMaxAge(), value_type=float,
+                     ),
+                     'costmap_topic': ParameterValue(StaticCostmapTopic(), value_type=str),
+                     'scan_topic': LC('scan_topic'),
+                 }], remappings=tf + [('cmd_vel', PythonExpression([
+                     "'cmd_vel_nav' if '", smooth,
+                     "'.lower() in ('true', '1') else 'cmd_vel_smooth'",
+                 ]))], **common),
             # 停止点の区切りと再開は機体側で持つ。RViz の PC を外しても B で再開できるように。
             Node(package='daifuku_navigation', executable='waypoint_runner.py',
                  parameters=[{'use_sim_time': sim}], **common),
