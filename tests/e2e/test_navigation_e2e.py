@@ -119,24 +119,26 @@ def navigation_stack(
             **(arguments or {}),
         }.items(),
     )
-    # 実機と同じく、自律側の /cmd_vel_smooth を twist_mux が仲裁してドライバへ渡す。
-    twist_mux = Node(
+    robot = gazebo_nodes(map_path.parent) if GAZEBO else fake_robot_nodes(map_yaml)
+    return LaunchDescription([
+        *robot, velocity_mux(), navigation, launch_testing.actions.ReadyToTest(),
+    ])
+
+
+def velocity_mux() -> Node:
+    """実機と同じく /cmd_vel_smooth と手動指令を仲裁する."""
+    return Node(
         package='twist_mux', executable='twist_mux', name='twist_mux', output='screen',
         parameters=[os.path.join(
             get_package_share_directory('daifuku_config'), 'robot', 'robot', 'twist_mux.yaml',
         ), {'use_sim_time': GAZEBO}],
         remappings=[('cmd_vel_out', 'cmd_vel_mux')],
     )
-    robot = gazebo_nodes(map_path.parent) if GAZEBO else fake_robot_nodes(map_yaml)
-    return LaunchDescription([
-        *robot,
-        twist_mux,
-        navigation,
-        launch_testing.actions.ReadyToTest(),
-    ])
 
 
-def fake_robot_nodes(map_yaml: str) -> list[Node | ExecuteProcess]:
+def fake_robot_nodes(
+    map_yaml: str, pose: tuple[float, float, float] = START,
+) -> list[Node | ExecuteProcess]:
     # 実機と同じ設定のゲームパッド操作。/joy はテストが出す。LED の出し先は無い。
     teleop = Node(
         package='daifuku_robot', executable='joy_teleop.py', name='joy_teleop', output='screen',
@@ -147,7 +149,7 @@ def fake_robot_nodes(map_yaml: str) -> list[Node | ExecuteProcess]:
     robot = ExecuteProcess(
         cmd=[sys.executable, str(HERE / 'fake_robot.py'), '--ros-args',
              '-p', f'map_yaml:={map_yaml}',
-             '-p', f'x:={START[0]}', '-p', f'y:={START[1]}', '-p', f'yaw:={START[2]}',
+             '-p', f'x:={pose[0]}', '-p', f'y:={pose[1]}', '-p', f'yaw:={pose[2]}',
              '-p', f'cmd_vel_timeout:={driver_cmd_vel_timeout()}'],
         name='e2e_fake_robot', output='screen',
     )
@@ -286,14 +288,15 @@ class NavigationProbe(unittest.TestCase):
             rclpy.spin_once(self.node, timeout_sec=0.1)
             if condition():
                 return
-        if GAZEBO and self.truth is not None:
+        if self.truth is not None:
             pose = self.truth.pose.pose
             truth = (pose.position.x, pose.position.y, yaw_of(pose.orientation))
             self.fail(
                 f'{what} did not happen within {timeout:.0f} s: '
                 f'truth={truth}, estimate={self.estimated_pose()}, '
-                f'speed={self.truth_speed():.4f}, distance={self.path_length:.2f}, '
-                f'collision={self.collision}',
+                f'linear={self.truth.twist.twist.linear.x:.4f}, '
+                f'angular={self.truth.twist.twist.angular.z:.4f}, '
+                f'distance={self.path_length:.2f}, collision={self.collision}',
             )
         self.fail(f'{what} did not happen within {timeout:.0f} s')
 
@@ -324,10 +327,10 @@ class NavigationProbe(unittest.TestCase):
         """故障を持ち込んだ cleanup を、テストの途中で先に実行する."""
         self.doCleanups()
 
-    def start_driving(self, target: tuple[float, float]):
+    def start_driving(self, target: tuple[float, float], *, yaw: float = 0.0):
         type(self).path_length = 0.0
         handle = self.wait_future(
-            self.navigate.send_goal_async(self.goal(*target)), 30, 'goal acceptance',
+            self.navigate.send_goal_async(self.goal(*target, yaw=yaw)), 30, 'goal acceptance',
         )
         self.assertTrue(handle.accepted)
         self.spin_until(lambda: self.truth_speed() > 0.05, 60, 'robot starts moving')
@@ -355,6 +358,7 @@ class NavigationProbe(unittest.TestCase):
 
     def assert_stays_stopped(
         self, what: str, check_sample: Callable[[Odometry], None] | None = None,
+        *, duration: float = HOLD_STOPPED_S,
     ) -> None:
         def stamp() -> int:
             truth = self.truth
@@ -370,16 +374,19 @@ class NavigationProbe(unittest.TestCase):
         while True:
             truth = self.truth
             assert truth is not None
-            self.assertTrue(
-                self.truth_stopped(), f'robot moved again {what}: {self.truth_speed()}',
-            )
+            if not self.truth_stopped():
+                twist = truth.twist.twist
+                self.fail(
+                    f'robot moved again {what}: linear={twist.linear.x:.4f} m/s, '
+                    f'angular={twist.angular.z:.4f} rad/s',
+                )
             if check_sample is not None:
                 check_sample(truth)
             elapsed = time.monotonic() - started
-            if previous - first >= HOLD_STOPPED_S * 1e9 and elapsed >= HOLD_STOPPED_S:
+            if previous - first >= duration * 1e9 and elapsed >= duration:
                 return
             self.spin_until(
-                lambda: stamp() > previous, min(1.0, 5.0 - elapsed),
+                lambda: stamp() > previous, min(1.0, duration * 3.0 + 2.0 - elapsed),
                 f'fresh ground truth during stop {what}',
             )
             previous = stamp()
@@ -428,25 +435,26 @@ class NavigationProbe(unittest.TestCase):
         return (error is not None and error[0] < LOCALIZATION_TOLERANCE_M
                 and error[1] < LOCALIZATION_TOLERANCE_RAD)
 
-    def goal(self, x: float, y: float) -> NavigateToPose.Goal:
+    def goal(self, x: float, y: float, *, yaw: float = 0.0) -> NavigateToPose.Goal:
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
         goal.pose.header.frame_id = 'map'
         goal.pose.header.stamp = self.node.get_clock().now().to_msg()
         goal.pose.pose.position.x, goal.pose.pose.position.y = x, y
-        goal.pose.pose.orientation.w = 1.0
+        goal.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        goal.pose.pose.orientation.w = math.cos(yaw / 2.0)
         return goal
 
-    def seed_localization(self) -> None:
+    def seed_localization(self, pose: tuple[float, float, float] = START) -> None:
         self.spin_until(lambda: self.truth is not None, 30, 'ground truth')
         self.spin_until(
             lambda: self.initial_pose.get_subscription_count() > 0, 30, 'initialpose subscriber',
         )
         seed = PoseWithCovarianceStamped()
         seed.header.frame_id = 'map'
-        seed.pose.pose.position.x, seed.pose.pose.position.y = START[0], START[1]
-        seed.pose.pose.orientation.z = math.sin(START[2] / 2.0)
-        seed.pose.pose.orientation.w = math.cos(START[2] / 2.0)
+        seed.pose.pose.position.x, seed.pose.pose.position.y = pose[0], pose[1]
+        seed.pose.pose.orientation.z = math.sin(pose[2] / 2.0)
+        seed.pose.pose.orientation.w = math.cos(pose[2] / 2.0)
         seed.pose.covariance[0] = seed.pose.covariance[7] = 0.04
         seed.pose.covariance[35] = 0.03
         self.initial_pose.publish(seed)

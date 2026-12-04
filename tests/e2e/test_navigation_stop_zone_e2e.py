@@ -33,27 +33,57 @@ TARGET = (3.4, 0.5)
 @pytest.mark.launch_test
 @pytest.mark.skipif(suite.GAZEBO, reason='synthetic stop mask')
 def generate_test_description() -> LaunchDescription:
-    workdir = Path(tempfile.mkdtemp(prefix='daifuku_stop_zone_'))
-    map_yaml = write_map(workdir)
-    TestStopZone.map_yaml = map_yaml
+    TestStopZone.map_yaml, mask = stop_zone_map()
+    return suite.navigation_stack(TestStopZone.map_yaml, {'stop_zone_mask': str(mask)})
+
+
+def stop_zone_map() -> tuple[Path, Path]:
+    map_yaml = write_map(Path(tempfile.mkdtemp(prefix='daifuku_stop_zone_')))
     grid = read_map(map_yaml)
     height, width = grid.occupied.shape
     pixels = np.full((height, width), 255, dtype=np.uint8)
     first, last = (round((x - grid.origin[0]) / grid.resolution) for x in ZONE_X)
     pixels[:, first:last] = 1
-    mask = workdir / 'stop_zone.pgm'
+    mask = map_yaml.with_name('stop_zone.pgm')
     mask.write_bytes(f'P5\n{width} {height}\n255\n'.encode() + pixels.tobytes())
-    return suite.navigation_stack(map_yaml, {'stop_zone_mask': str(mask)})
+    return map_yaml, mask
 
 
 class TestStopZone(suite.NavigationProbe):
+
+    def assert_inside_zone(self, truth: Odometry) -> None:
+        x = truth.pose.pose.position.x
+        self.assertTrue(ZONE_X[0] <= x < ZONE_X[1], f'true center x={x:.3f} outside {ZONE_X}')
+
+    def test_00_stop_hold_rejects_early_stop_and_frozen_ground_truth(self) -> None:
+        with self.assertRaisesRegex(AssertionError, 'outside'):
+            self.assert_stays_stopped('before entering the zone', self.assert_inside_zone)
+
+        self.inject(fault_truth_drop=True)
+        with self.assertRaisesRegex(AssertionError, 'fresh ground truth during stop'):
+            self.assert_stays_stopped('with the last zero sample cached')
 
     def test_e2e07_stops_in_zone_and_resumes_same_goal(self) -> None:
         self.assertTrue(self.navigate.wait_for_server(timeout_sec=60))
         self.seed_localization()
         commands: list[Twist] = []
+        last_forward: tuple[float, float] | None = None
+        gate_zero_x: float | None = None
         stops: list[Empty] = []
-        self.node.create_subscription(Twist, 'cmd_vel_gated', commands.append, 10)
+
+        def observe_gate(cmd: Twist) -> None:
+            nonlocal last_forward, gate_zero_x
+            commands.append(cmd)
+            if self.truth is None:
+                return
+            x = self.truth.pose.pose.position.x
+            if cmd.linear.x > 0.05:
+                last_forward = (x, self.truth.twist.twist.linear.x)
+                gate_zero_x = None
+            elif cmd == Twist() and last_forward is not None and gate_zero_x is None:
+                gate_zero_x = x
+
+        self.node.create_subscription(Twist, 'cmd_vel_gated', observe_gate, 10)
         self.node.create_subscription(Empty, 'stop_zone/stopped', stops.append, 10)
         resume = self.node.create_publisher(Empty, 'waypoint/resume', 10)
         self.spin_until(
@@ -66,12 +96,14 @@ class TestStopZone(suite.NavigationProbe):
         result = handle.get_result_async()
         self.spin_until(lambda: bool(stops), 60, 'stop-zone standstill notification')
 
-        def assert_inside_zone(truth: Odometry) -> None:
-            x = truth.pose.pose.position.x
-            self.assertTrue(ZONE_X[0] <= x < ZONE_X[1], f'true center x={x:.3f} outside zone')
-
         commands.clear()
-        self.assert_stays_stopped('in stop zone before resume', assert_inside_zone)
+        try:
+            self.assert_stays_stopped('in stop zone before resume', self.assert_inside_zone)
+        except AssertionError as error:
+            raise AssertionError(
+                f'{error}; last forward (x, actual m/s)={last_forward}; '
+                f'first gate zero x={gate_zero_x}',
+            ) from error
         self.assertTrue(commands, 'no gated commands while holding')
         self.assertTrue(all(cmd == Twist() for cmd in commands), 'gate sent nonzero velocity')
         self.assertFalse(result.done(), 'the goal ended before the zone was acknowledged')

@@ -30,6 +30,8 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
+import barrier
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from world import raycast, read_map  # noqa: E402
 
@@ -43,6 +45,8 @@ FAULTS = {
     'fault_scan_age': 0.0,  # [s] スキャンの stamp を古くする (センサの遅延)
     'fault_scan_jitter': 0.0,  # [s] 取得済みスキャンを配信まで最大この時間だけ保留する
     'fault_odom_drop': False,  # /odom と odom→base_footprint を止める
+    'fault_truth_drop': False,  # 判定に使う独立した真値だけを止める
+    'fault_barrier': False,  # 開閉できる通路閉塞。地図には描かない
     'fault_cmd_delay': 0.0,  # [s] 指令が車輪に効くまでの遅れ (モータドライバの応答遅れ)
     'fault_odom_scale': 1.0,  # オドメトリの移動量の倍率 (車輪の滑り・径の誤差)
     'scan_obstacle': [0.0, 0.0, 0.0],  # 地図に無い円柱 (x, y, 半径) [m]
@@ -137,7 +141,8 @@ class FakeRobot(Node):
         self._odom[0] += v * scale * math.cos(self._odom[2]) * self._period
         self._odom[1] += v * scale * math.sin(self._odom[2]) * self._period
         stamp = self.get_clock().now().to_msg()
-        self._publish_truth(stamp, v, w)
+        if not self._faults['fault_truth_drop']:
+            self._publish_truth(stamp, v, w)
         if self._faults['fault_odom_drop']:
             return
 
@@ -176,6 +181,15 @@ class FakeRobot(Node):
         available_at = time.monotonic()
         angles = self._angles + self._yaw
         ranges = raycast(self._grid, self._x, self._y, angles, SCAN_RANGE[1])
+        if self._faults['fault_barrier']:
+            c = np.cos(angles)
+            distance = np.divide(
+                barrier.FRONT_X - self._x, c,
+                out=np.full_like(c, np.inf), where=np.abs(c) > 1e-9,
+            )
+            y_hit = self._y + np.where(np.isfinite(distance), distance, 0.0) * np.sin(angles)
+            hit = (distance >= 0.0) & (np.abs(y_hit - barrier.CENTER_Y) <= barrier.WIDTH_M / 2)
+            ranges = np.minimum(ranges, np.where(hit, distance, np.inf))
         ox, oy, radius = self._faults['scan_obstacle']
         if radius > 0.0:
             dx, dy = ox - self._x, oy - self._y

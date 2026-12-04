@@ -16,6 +16,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
+import yaml
+
+import barrier
 
 RESOLUTION = 0.05
 # 地図の左下。ロボットの初期位置 (START) を部屋の中に置くための値。
@@ -36,7 +40,7 @@ class Grid:
     origin: tuple[float, float]
 
 
-def _layout() -> np.ndarray:
+def _layout(*, corridor: bool = False) -> np.ndarray:
     width = round(SIZE_M[0] / RESOLUTION)
     height = round(SIZE_M[1] / RESOLUTION)
     occupied = np.zeros((height, width), dtype=bool)
@@ -58,12 +62,17 @@ def _layout() -> np.ndarray:
     box(1.5, 3.5, 2.0, 4.0)
     box(7.0, 0.0, 7.4, 0.6)
     box(9.0, 3.2, 9.6, 3.6)
+    if corridor:
+        lower = barrier.CENTER_Y - barrier.WIDTH_M / 2
+        upper = barrier.CENTER_Y + barrier.WIDTH_M / 2
+        box(ORIGIN[0], lower - wall, 4.3, lower)
+        box(ORIGIN[0], upper, 4.3, upper + wall)
     return occupied
 
 
-def write_map(directory: Path) -> Path:
+def write_map(directory: Path, *, corridor: bool = False) -> Path:
     """PGM と YAML を書き、YAML のパスを返す."""
-    occupied = _layout()
+    occupied = _layout(corridor=corridor)
     # PGM の行 0 は y 最大側なので上下を反転して書く。
     pixels = np.where(occupied[::-1], 0, 254).astype(np.uint8)
     pgm = directory / 'e2e_map.pgm'
@@ -79,21 +88,17 @@ def write_map(directory: Path) -> Path:
 
 
 def read_map(yaml_path: Path) -> Grid:
-    """write_map が書いた形式 (P5、trinary) を読む."""
-    fields = {}
-    for line in yaml_path.read_text().splitlines():
-        key, _, rest = line.partition(':')
-        fields[key.strip()] = rest.split('#')[0].strip()
+    """合成地図と固定サイトの軸平行な地図を読む."""
+    fields = yaml.safe_load(yaml_path.read_text())
     resolution = float(fields['resolution'])
-    origin = [float(v) for v in fields['origin'].strip('[]').split(',')]
-    data = (yaml_path.parent / fields['image']).read_bytes()
-    header = data.split(maxsplit=4)
-    if header[0] != b'P5':
-        raise ValueError(f'{fields["image"]}: P5 only')
-    width, height = int(header[1]), int(header[2])
-    pixels = np.frombuffer(header[4], dtype=np.uint8, count=width * height)
-    pixels = pixels.reshape(height, width)[::-1]
-    occupied = (255 - pixels) / 255.0 > float(fields['occupied_thresh'])
+    origin = [float(v) for v in fields['origin']]
+    if origin[2] != 0.0:
+        raise ValueError(f'{yaml_path}: raycast only supports an axis-aligned map')
+    with Image.open(yaml_path.parent / fields['image']) as image:
+        pixels = np.asarray(image.convert('L'))[::-1]
+    occupied = (pixels if fields['negate'] else 255 - pixels) > (
+        255.0 * float(fields['occupied_thresh'])
+    )
     return Grid(occupied=occupied, resolution=resolution, origin=(origin[0], origin[1]))
 
 

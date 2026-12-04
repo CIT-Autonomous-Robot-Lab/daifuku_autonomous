@@ -33,7 +33,7 @@ ros() {
       -e HOME=/tmp -e ROS_HOME=/tmp/ros -e ROS_LOG_DIR=/e2e/ros_log \
       -e ROS_DOMAIN_ID -e ROS_LOCALHOST_ONLY -e RMW_IMPLEMENTATION -e FASTDDS_BUILTIN_TRANSPORTS \
       -e FASTRTPS_DEFAULT_PROFILES_FILE="$ros_root/docker/simulator/fastdds_udp.xml" \
-      -e E2E_SIM -e E2E_GAZEBO_WORK="$ros_work" \
+      -e E2E_SIM -e E2E_GAZEBO_BARRIER -e E2E_GAZEBO_WORK="$ros_work" \
       -v "$root:/opt/ros_ws:ro" -v "$work:/e2e" -w /opt/ros_ws "$E2E_ROS_IMAGE" "$@"
   else
     FASTRTPS_DEFAULT_PROFILES_FILE="$root/docker/simulator/fastdds_udp.xml" \
