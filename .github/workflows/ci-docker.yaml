@@ -17,14 +17,60 @@ jobs:
         with:
           lfs: true
           persist-credentials: false
+      - name: CI用イメージの入力を固定する
+        id: context
+        shell: bash
+        run: |
+          context="$(mktemp -d "$RUNNER_TEMP/daifuku-context.XXXXXX")"
+          archive="$(mktemp "$RUNNER_TEMP/daifuku-context.XXXXXX.tar")"
+          # ハッシュを取ったファイルだけをビルドへ渡す。Dockerfile で COPY を増やすときはここにも追加する。
+          tar --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$archive" \
+            .dockerignore shell.nix docker/raspberrypi/Dockerfile \
+            docker/common/build-nix-environment.sh docker/common/entrypoint.sh \
+            docker/raspberrypi/scripts/build-workspace.sh
+          key="$(sha256sum "$archive")"
+          tar -xf "$archive" -C "$context"
+          rm "$archive"
+          printf 'path=%s\nimage=ghcr.io/%s-ci-workspace:amd64-%s\n' \
+            "$context" "${GITHUB_REPOSITORY,,}" "${key%% *}" >> "$GITHUB_OUTPUT"
+      - name: 検証済みのCI用イメージを取得する
+        id: reuse
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        env:
+          IMAGE: ${{ steps.context.outputs.image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/daifuku-ghcr.XXXXXX")"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          if ! printf '%s' "$GHCR_TOKEN" | timeout 30s docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin ||
+             ! timeout 7m docker pull --platform linux/amd64 "$IMAGE"; then
+            echo '::notice::検証済みのCI用イメージを取得できないため、ビルドします。'
+            exit 0
+          fi
+          if ! digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")" ||
+             [[ "$digest" != "${IMAGE%:*}@sha256:"* || ! "${digest##*:}" =~ ^[a-f0-9]{64}$ ]] ||
+             ! docker image tag "$digest" daifuku-autonomous:humble; then
+            echo '::warning::CI用イメージのダイジェストを確認できないため、ビルドします。'
+            exit 0
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf 'CI workspace image: %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-buildx-action@v4
+        if: steps.reuse.outputs.digest == ''
       - name: 実機用 Docker イメージをビルドする
+        if: steps.reuse.outputs.digest == ''
         uses: docker/build-push-action@v7
         with:
-          context: .
-          file: docker/raspberrypi/Dockerfile
+          context: ${{ steps.context.outputs.path }}
+          file: ${{ steps.context.outputs.path }}/docker/raspberrypi/Dockerfile
+          target: runtime
+          platforms: linux/amd64
           load: true
           tags: daifuku-autonomous:humble
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=raspberrypi
           cache-to: type=gha,scope=raspberrypi,mode=max
       - uses: actions/cache@v5.0.3
@@ -90,6 +136,21 @@ jobs:
           name: e2e-logs
           path: ${{ runner.temp }}/e2e
           if-no-files-found: ignore
+      - name: 検証したCI用イメージを登録する
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.reuse.outputs.digest == ''
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: bash
+        env:
+          IMAGE: ${{ steps.context.outputs.image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/daifuku-ghcr.XXXXXX")"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker image tag daifuku-autonomous:humble "$IMAGE"
+          docker push "$IMAGE"
 
   vulkan-build:
     if: inputs.vulkan
