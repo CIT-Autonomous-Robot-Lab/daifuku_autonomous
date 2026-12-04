@@ -18,7 +18,7 @@ repositories:
   src/value_iteration3:
     type: git
     url: https://github.com/NOPLAB/value_iteration3.git
-    version: e626d2c8487317da8b31a4aada5a7302c47b89f7
+    version: c4f6812fadd1804def76a35c27e3f9e4796d4845
   src/raspicat_ros:
     type: git
     url: https://github.com/CIT-Autonomous-Robot-Lab/raspicat_ros.git
