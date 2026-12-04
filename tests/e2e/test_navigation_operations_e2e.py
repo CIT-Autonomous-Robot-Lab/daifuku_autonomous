@@ -24,7 +24,7 @@ from nav_msgs.msg import Path as Route
 import pytest
 import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Empty, Int32, Int32MultiArray, String
+from std_msgs.msg import Bool, Empty, Int32, Int32MultiArray, String
 
 import test_navigation_e2e as suite
 from world import write_map
@@ -48,7 +48,6 @@ class TestNavigationOperations(suite.NavigationProbe):
         self.assertLess(math.dist((p.x, p.y), target), suite.GOAL_TOLERANCE_M)
 
     def test_e2e05_waypoint_pause_and_resume(self) -> None:
-        self.assertTrue(self.waypoints.wait_for_server(timeout_sec=60))
         self.seed_localization()
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         route_pub = self.node.create_publisher(Route, 'waypoint/route', latched)
@@ -57,10 +56,17 @@ class TestNavigationOperations(suite.NavigationProbe):
         resume = self.node.create_publisher(Empty, 'waypoint/resume', 10)
         states: list[int] = []
         reports: list[String] = []
+        ready = False
+
+        def on_ready(msg: Bool) -> None:
+            nonlocal ready
+            ready = msg.data
+
         self.node.create_subscription(Int32, 'waypoint/next', lambda msg: states.append(
             msg.data,
         ), latched)
         self.node.create_subscription(String, 'waypoint/status', reports.append, latched)
+        self.node.create_subscription(Bool, 'waypoint/ready', on_ready, latched)
         self.spin_until(
             lambda: bool(reports) and all(
                 publisher.get_subscription_count() > 0
@@ -79,6 +85,7 @@ class TestNavigationOperations(suite.NavigationProbe):
             10, 'waypoint route accepted',
         )
 
+        self.spin_until(lambda: ready, 60, 'waypoint runner action readiness')
         start.publish(Empty())
         self.spin_until(lambda: bool(states) and states[-1] == 1, 60, 'next waypoint on hold')
         self.assert_stays_stopped('at waypoint stop')

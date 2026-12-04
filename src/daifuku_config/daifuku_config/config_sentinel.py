@@ -23,11 +23,9 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.signals import SignalHandlerOptions
-from std_msgs.msg import String
 import yaml
 
 from . import monitoring, paths
-from .site_bus import decode_site, LATCHED, SITE_TOPIC
 
 
 class ConfigSentinel(Node):
@@ -43,9 +41,6 @@ class ConfigSentinel(Node):
         self._packages = self.declare_parameter('packages', Parameter.Type.STRING_ARRAY).value
         self._files = self.declare_parameter('files', Parameter.Type.STRING_ARRAY).value or []
         self._params_dir = self.declare_parameter('params_dir', '').value
-        self._watch_site = self.declare_parameter('watch_site', False).value
-        # follow は場所告知への追随だけを制御する。固定構成のファイル変更は監視する。
-        self._follow = self.declare_parameter('follow', False).value
         # warn は設定変更を知らせるだけにする。
         self._action = self.declare_parameter('action', 'shutdown').value
 
@@ -69,37 +64,23 @@ class ConfigSentinel(Node):
         self._started = time.monotonic()
         self._last_moving = None
         self._last_odom = None
-        self._announced = ''
         self._said_at = 0.0
-        self._no_manager_said = False
         self.exit_requested = False
 
         if not self._package or not self._config_root:
             raise RuntimeError('package と config_root は必須です')
 
-        # 固定した構成は、次回選択用の告知を購読しない。
-        if self._site and self._watch_site and self._follow:
-            self.create_subscription(String, SITE_TOPIC, self._on_site, LATCHED)
         self.create_subscription(Odometry, odom_topic, self._on_odom, 10)
         self.create_timer(self._period, self._poll)
 
         self.get_logger().info(
             f"config_sentinel: {self._package} / site={self._site or '(なし)'} / "
             f'digest={self._digest} / '
-            + ('設定が変わったら立て直します' if self._following() else
+            + ('設定が変わったら立て直します' if self._action == 'shutdown' else
                '変化は言うだけで、立て直しはしません')
         )
 
     # ── 入力 ──────────────────────────────────────────────────────────────
-
-    def _on_site(self, msg):
-        site = decode_site(msg.data)
-        if site is None:
-            # 壊れた告知は前の値を保つ。読めないものを場所が変わったと見なすと
-            # 立て直しが止まらなくなる。
-            self.get_logger().warning(f'{SITE_TOPIC} を読めません: {msg.data!r}')
-            return
-        self._announced = site
 
     def _on_odom(self, msg):
         now = time.monotonic()
@@ -114,9 +95,6 @@ class ConfigSentinel(Node):
             self._last_moving = now
 
     # ── 判定 ──────────────────────────────────────────────────────────────
-
-    def _following(self):
-        return self._action == 'shutdown'
 
     def _still(self):
         """機体が止まっているか.
@@ -135,35 +113,9 @@ class ConfigSentinel(Node):
             return True, ''
         return False, f'機体が動いています (静止 {waited:.1f}s / {self._still_seconds}s)'
 
-    def _changes(self):
-        """起動時から変わったものを並べる.
-
-        Returns:
-            (理由の並び, 切り替え先の場所)。壊れて読めないときは
-            ("壊れている" 旨の理由, None) を返し、**立て直しには進ませない**。
-        """
-        reasons, target = [], self._site
-
-        if self._watch_site and self._follow and self._announced and self._announced != self._site:
-            reasons.append(f"場所が変わりました: {self._site or '(なし)'} -> {self._announced}")
-            target = self._announced
-
-        try:
-            now = monitoring.config_digest(
-                self._site, self._package, self._config_root,
-                packages=self._packages, files=self._files, params_dir=self._params_dir,
-            )
-        except (OSError, yaml.YAMLError, RuntimeError) as err:
-            # 書きかけを読んだだけかもしれないので、これを立て直しの理由にしない。
-            return [f'設定ファイルを読めません: {err}'], None
-        if now != self._digest:
-            reasons.append(f'設定値が書き変わりました (digest {self._digest} -> {now})')
-
-        return reasons, target
-
     # ── 本体 ──────────────────────────────────────────────────────────────
 
-    def _say(self, reasons, tail):
+    def _say(self, reason: str, tail: str) -> None:
         """同じことを毎周期は言わない (repeat_sec ごと)."""
         now = time.monotonic()
         if now - self._said_at < self._repeat:
@@ -171,57 +123,53 @@ class ConfigSentinel(Node):
         self._said_at = now
         self.get_logger().error(
             f'起動したときの設定と今の設定が違います ({self._package}):\n  '
-            + '\n  '.join(reasons) + '\n' + tail
+            + reason + '\n' + tail
         )
 
     def _poll(self):
         if self.exit_requested:
             return
 
-        if (self._watch_site and self._follow and self._site
-                and not self._announced and not self._no_manager_said
-                and time.monotonic() - self._started > 60.0):
-            self._no_manager_said = True
-            self.get_logger().warning(
-                f'{SITE_TOPIC} に誰も出していません。site_manager が居ないので、'
-                '**場所の切り替えは検出できません** (設定値の書き換えは見ています)。'
+        try:
+            digest = monitoring.config_digest(
+                self._site, self._package, self._config_root,
+                packages=self._packages, files=self._files, params_dir=self._params_dir,
             )
+        except (OSError, yaml.YAMLError, RuntimeError) as err:
+            self._say(f'設定ファイルを読めません: {err}',
+                      '壊れているあいだは何もしません (直れば続きから見ます)。')
+            return
+        if digest == self._digest:
+            return
+        reason = f'設定値が書き変わりました (digest {self._digest} -> {digest})'
 
-        reasons, target = self._changes()
-        if not reasons:
+        if self._action != 'shutdown':
+            self._say(reason, 'action:=warn なので終了しません。反映には立て直してください。')
             return
 
-        if target is None:
-            self._say(reasons, '壊れているあいだは何もしません (直れば続きから見ます)。')
-            return
-
-        if not self._following():
-            self._say(reasons, 'action:=warn なので終了しません。反映には立て直してください。')
-            return
-
-        ok, reason = monitoring.precheck(
-            target, self._package, self._config_root,
+        ok, error = monitoring.precheck(
+            self._site, self._package, self._config_root,
             packages=self._packages, files=self._files, params_dir=self._params_dir,
         )
         if not ok:
-            self._say(reasons, f'**この設定では立ち上がらないので、立て直しません**: {reason}')
+            self._say(reason, f'**この設定では立ち上がらないので、立て直しません**: {error}')
             return
 
         uptime = time.monotonic() - self._started
         if uptime < self._min_uptime:
-            self._say(reasons, f'起動直後なので待ちます ({uptime:.0f}s / {self._min_uptime:.0f}s)。')
+            self._say(reason, f'起動直後なので待ちます ({uptime:.0f}s / {self._min_uptime:.0f}s)。')
             return
 
         if self._require_still:
             still, note = self._still()
             if not still:
-                self._say(reasons, f'{note}。止まったら立て直します。')
+                self._say(reason, f'{note}。止まったら立て直します。')
                 return
             if note:
                 self.get_logger().warning(note)
 
         self.get_logger().warning(
-            '設定が変わったので立て直します:\n  ' + '\n  '.join(reasons)
+            '設定が変わったので立て直します:\n  ' + reason
         )
         self.exit_requested = True
 

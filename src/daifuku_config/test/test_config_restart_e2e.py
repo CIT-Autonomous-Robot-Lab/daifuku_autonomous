@@ -21,6 +21,7 @@ import subprocess
 import pytest
 from rcl_interfaces.srv import GetParameters
 import rclpy
+import yaml
 
 
 @pytest.mark.skipif(
@@ -38,8 +39,15 @@ def test_e2e08_config_change_shuts_down_navigation(tmp_path: Path) -> None:
         'negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n',
     )
     settings = tmp_path / 'watched.yaml'
-    settings.write_text('daifuku_navigation:\n  vi_planner:\n    ros__parameters:\n'
-                        '      scan_penalty: 10000\n')
+    settings.write_text(
+        'daifuku_navigation:\n'
+        '  vi_planner:\n    ros__parameters:\n      scan_penalty: 10000\n'
+        '  lifecycle_manager_map:\n    ros__parameters:\n      bond_timeout: 19.0\n'
+        'daifuku_localization:\n'
+        '  emcl2:\n    ros__parameters:\n      num_particles: 137\n',
+    )
+    generated = tmp_path / 'generated'
+    generated.mkdir()
     # launch_testing 自体の終了と混同しないよう、公開 launch を独立プロセスにする。
     log_path = Path(os.environ.get('ROS_LOG_DIR', str(tmp_path))) / 'e2e08-launch.log'
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,18 +57,34 @@ def test_e2e08_config_change_shuts_down_navigation(tmp_path: Path) -> None:
          'lidar:=2d', 'scan_filter_enabled:=false', 'use_system_monitor:=false',
          'config_watch:=shutdown', f'extra_params_file:={settings}'],
         stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+        env=os.environ | {'TMPDIR': str(generated)},
     ) as launch:
         try:
             rclpy.init()
             node = rclpy.create_node('e2e_config_restart_probe')
             try:
-                for name in ('vi_planner', 'config_sentinel_navigation'):
+                for name in ('vi_planner', 'config_sentinel_navigation', 'emcl2',
+                             'lifecycle_manager_map'):
                     service = node.create_client(GetParameters, f'/{name}/get_parameters')
                     assert service.wait_for_service(timeout_sec=45), log_path.read_text()
             finally:
                 node.destroy_node()
                 rclpy.shutdown()
             assert launch.poll() is None, log_path.read_text()
+            # Check the outputs of the real public launch, not the order of launch actions.
+            # Each overridden configuration is materialized once, even across includes.
+            documents = [yaml.safe_load(path.read_text()) for path in generated.glob('*.yaml')]
+            for node_name, key, value in (
+                ('vi_planner', 'scan_penalty', 10000),
+                ('lifecycle_manager_map', 'bond_timeout', 19.0),
+                ('emcl2', 'num_particles', 137),
+            ):
+                copies = [
+                    document[node_name]['ros__parameters'][key]
+                    for document in documents if isinstance(document, dict)
+                    and key in document.get(node_name, {}).get('ros__parameters', {})
+                ]
+                assert copies == [value], f'{node_name}.{key}: {copies}\n{log_path.read_text()}'
             replacement = settings.with_suffix('.new')
             replacement.write_text(settings.read_text().replace('10000', '9000'))
             replacement.replace(settings)

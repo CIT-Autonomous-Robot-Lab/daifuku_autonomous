@@ -37,6 +37,7 @@ jobs:
           filters: |
             docker:
               - shell.nix
+              - .dockerignore
               - daifuku_autonomous.repos
               - docker/common/**
               - docker/raspberrypi/**
@@ -50,26 +51,35 @@ jobs:
   docker:
     needs: changes
     if: >-
-      ${{ !cancelled() && (github.event_name != 'pull_request' ||
-      needs.changes.outputs.docker == 'true' || needs.changes.outputs.e2e == 'true') }}
+      ${{ !cancelled() && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      (needs.changes.outputs.docker == 'true' || needs.changes.outputs.e2e == 'true'))) }}
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/ci-docker.yaml
     with:
       vulkan: ${{ github.event_name != 'pull_request' || needs.changes.outputs.docker == 'true' }}
+  docker-main:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/ci-docker.yaml
   map-tools:
     uses: ./.github/workflows/ci-maps.yaml
   simulator:
     uses: ./.github/workflows/ci-simulator.yaml
   publish-arm64:
-    needs: [ros, docker, map-tools, simulator]
+    needs: [ros, docker, docker-main, map-tools, simulator]
     # PR 専用の changes がスキップされても、公開に必要なジョブの結果で判定する。
     if: >-
       !cancelled() &&
       needs.ros.result == 'success' &&
-      needs.docker.result == 'success' &&
       needs.map-tools.result == 'success' &&
       needs.simulator.result == 'success' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'workflow_dispatch' && inputs.publish_arm64))
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.docker-main.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish_arm64 && needs.docker.result == 'success'))
     permissions:
       contents: read
       packages: write
