@@ -17,14 +17,16 @@ from pathlib import Path
 import time
 from typing import Callable
 
+from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
 from nav2_msgs import msg as nav2_msg
-from nav2_msgs.action import FollowWaypoints
+from nav2_msgs.action import FollowWaypoints, NavigateToPose
 from nav_msgs.msg import Path as Route
 import pytest
 import rclpy
-from rclpy.action import ActionServer, GoalResponse
-from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
+from rclpy.action.server import ServerGoalHandle
+from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.task import Future
@@ -59,6 +61,8 @@ class Harness(Node):
         self.release = Future()
         self.goal_response: Future | None = None
         self.goal_pending = False
+        self.accept_cancels = False
+        self.active_goal: ServerGoalHandle | None = None
         self.missed_index: int | None = None
         self.status = ''
         self.next = None
@@ -77,14 +81,22 @@ class Harness(Node):
     def start_server(self):
         self.server = ActionServer(
             self, FollowWaypoints, 'follow_waypoints', self._execute,
-            goal_callback=self._accept_goal, callback_group=MutuallyExclusiveCallbackGroup(),
+            goal_callback=self._accept_goal, cancel_callback=self._accept_cancel,
+            callback_group=ReentrantCallbackGroup(),
         )
 
+    def _accept_cancel(self, _goal: ServerGoalHandle) -> CancelResponse:
+        return CancelResponse.ACCEPT if self.accept_cancels else CancelResponse.REJECT
+
     async def _execute(self, goal_handle):
+        self.active_goal = goal_handle
         self.goals.append([p.pose.position.x for p in goal_handle.request.poses])
         if self.hold:
             await self.release
-        goal_handle.succeed()
+        if goal_handle.is_cancel_requested:
+            goal_handle.canceled()
+        else:
+            goal_handle.succeed()
         result = FollowWaypoints.Result()
         if self.missed_index is not None:
             field_type = result.get_fields_and_field_types()['missed_waypoints']
@@ -304,3 +316,69 @@ def test_cancel_clears_resume_even_if_pending_goal_is_rejected(
     harness.resume_pub.publish(Empty())
     spin_until(lambda: 'resume ignored' in harness.status, 'rejected resume')
     assert harness.goals == [[0.0, 1.0]]
+
+
+@pytest.mark.parametrize('action_type,action_name', [
+    (FollowWaypoints, 'follow_waypoints'),
+    (NavigateToPose, 'navigate_to_pose'),
+])
+def test_reconnected_panel_can_cancel_a_goal_sent_by_another_client(
+    system, action_type: type[FollowWaypoints] | type[NavigateToPose], action_name: str,
+) -> None:
+    _, harness, spin_until = system
+    harness.hold = harness.accept_cancels = True
+
+    async def execute_pose(handle: ServerGoalHandle) -> NavigateToPose.Result:
+        harness.active_goal = handle
+        await harness.release
+        handle.canceled()
+        return NavigateToPose.Result()
+
+    pose_server = ActionServer(
+        harness, NavigateToPose, 'navigate_to_pose', execute_pose,
+        cancel_callback=harness._accept_cancel, callback_group=ReentrantCallbackGroup(),
+    )
+    origin = ActionClient(harness, action_type, action_name)
+    panel = Node('reconnected_waypoint_panel')
+    cancel = panel.create_publisher(Empty, 'waypoint/cancel', 10)
+    try:
+        spin_until(origin.server_is_ready, action_name)
+        poses = route([0, 1]).poses
+        goal = (FollowWaypoints.Goal(poses=poses) if action_type is FollowWaypoints
+                else NavigateToPose.Goal(pose=poses[-1]))
+        sent = origin.send_goal_async(goal)
+        spin_until(sent.done, 'external action goal accepted')
+        assert sent.result().accepted
+        result = sent.result().get_result_async()
+        spin_until(lambda: harness.active_goal is not None, 'external goal executing')
+        spin_until(lambda: cancel.get_subscription_count() > 0, 'reconnected cancel publisher')
+
+        cancel.publish(Empty())
+        spin_until(lambda: harness.active_goal.is_cancel_requested, 'external goal canceling')
+        harness.release.set_result(None)
+        spin_until(result.done, 'external goal result')
+        assert result.result().status == GoalStatus.STATUS_CANCELED
+    finally:
+        panel.destroy_node()
+        origin.destroy()
+        pose_server.destroy()
+
+
+def test_cancel_before_goal_acceptance_cancels_the_late_goal(system) -> None:
+    _, harness, spin_until = system
+    harness.hold = harness.accept_cancels = True
+    response = Future()
+    harness.goal_response = response
+    cancel = harness.create_publisher(Empty, 'waypoint/cancel', 10)
+    spin_until(lambda: cancel.get_subscription_count() > 0, 'runner accepts tour cancellation')
+    harness.start_pub.publish(Empty())
+    spin_until(lambda: harness.goal_pending and harness.next == -1, 'goal response pending')
+
+    cancel.publish(Empty())
+    spin_until(lambda: harness.status.startswith('Cancel requested'), 'cancel received')
+    response.set_result(GoalResponse.ACCEPT)
+    spin_until(lambda: harness.active_goal is not None
+               and harness.active_goal.is_cancel_requested, 'late goal canceling')
+    harness.release.set_result(None)
+    spin_until(lambda: harness.next == 0 and harness.status.startswith('Canceled'),
+               'tour canceled without a resume point')

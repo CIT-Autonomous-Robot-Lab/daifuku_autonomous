@@ -22,7 +22,6 @@
 #include <QString>
 #include <QWidget>
 
-#include <action_msgs/srv/cancel_goal.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/point_stamped.hpp>
 #include <nav_msgs/msg/path.hpp>
@@ -64,13 +63,10 @@ private Q_SLOTS:
   void cancelFollowing();
   void toggleStop();
   void resumeFollowing();
-  void sendCancelBurst();
   void selectionChanged();
   void setStatus(const QString & status);
 
 private:
-  using CancelGoalSrv = action_msgs::srv::CancelGoal;
-
   void buildUi();
   void refreshList();
   // reset=false のときは DELETEALL を付けない。同じ ns/id は ADD で上書きされるので、
@@ -126,19 +122,6 @@ private:
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr status_subscription_;
   rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr next_subscription_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr ready_subscription_;
-  // 取り消しは action クライアントではなくキャンセルサービスへ直接出す。
-  // 理由は 2 つ: 空の goal_info が
-  // 「そのサーバの全ゴール」を意味するのでパネルが送っていないゴールも止められる
-  // ことと、FollowWaypoints 以外のサーバへも投げられること。
-  std::vector<rclcpp::Client<CancelGoalSrv>::SharedPtr> cancel_clients_;
-  std::vector<QString> cancel_client_names_;
-  // 残りの取り消し回数。1 発では無線で落ちたときに何も起きないので、繰り返す。
-  int cancel_bursts_{0};
-  // その取り消しで 1 度でもサービスへ出せたか。全部 not ready のまま終わったら、
-  // 「押したのに何も起きない」ではなくサーバが居ないことを出す。
-  bool cancel_sent_any_{false};
-  QTimer * cancel_timer_{nullptr};
-
   // 機体から 1 点目へ引く線。この区間だけ機体に追随して動くので、編集のたびに出す
   // publishMarkers() とは別にタイマで出し直す。lead_drawn_ / lead_origin_ は前回どこに
   // 引いたかで、動いていなければ出し直さない (73 点あると全マーカの再送になるため)。
