@@ -61,7 +61,6 @@ def _assemble(context: LaunchContext):
             config_root=params.config_root('daifuku_mapping'),
             packages=['daifuku_mapping', 'daifuku_perception'],
             files=watched,
-            watch_site=False,
         ),
         scan.include_scan_pipeline(perception_share),
         GroupAction([

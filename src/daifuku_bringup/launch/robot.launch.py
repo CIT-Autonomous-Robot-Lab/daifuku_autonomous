@@ -39,7 +39,7 @@ def _robot(context: LaunchContext):
     return [
         *params.sentinel_actions(
             context, package='daifuku_robot', config_root=root,
-            packages=['daifuku_robot'], files=files, watch_site=False,
+            packages=['daifuku_robot'], files=files,
         ),
         include_component('daifuku_robot', 'robot_bringup.launch.py', {}),
     ]

@@ -160,7 +160,7 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
         OpaqueFunction(function=params.sentinel_actions, kwargs={
             'package': 'daifuku_navigation', 'config_root': navigation_root,
             'packages': ['daifuku_perception', 'daifuku_localization', 'daifuku_navigation'],
-            'files': source_files, 'watch_site': False,
+            'files': source_files,
             'params_dir': value(context, 'params_dir'),
         }),
         *scan_pipelines,

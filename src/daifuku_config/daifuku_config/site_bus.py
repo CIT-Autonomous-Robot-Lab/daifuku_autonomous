@@ -14,9 +14,8 @@
 
 """場所の告知 (/daifuku/site) のトピック名と QoS.
 
-site_manager が出して config_sentinel が読む。**絶対名にしてある** —
-namespace:= を付けた構成でも、機体側と自律移動側が同じ 1 本を見なければ
-意味が無い。立ち上がりが前後しても取りこぼさないよう latch する。
+site_manager が次に立てる場所を絶対名で告知する。
+後から購読しても最新の選択を受け取れるよう latch する。
 """
 
 import json
@@ -44,15 +43,3 @@ def encode_site(site, path):
         {'site': site, 'file': path},
         ensure_ascii=False, sort_keys=True,
     )
-
-
-def decode_site(data):
-    """告知の JSON から場所の名前を取る。壊れていれば None."""
-    try:
-        body = json.loads(data)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(body, dict):
-        return None
-    site = body.get('site')
-    return site if isinstance(site, str) else None
