@@ -14,11 +14,16 @@
 
 RViz のウェイポイントパネルは順路と停止点を latch で渡し、開始と再開を出すだけにする。
 区間の切り出し、follow_waypoints の結果の受け取り、どの停止点で止まっているかは
-ここが持つ。RViz の PC を外していても結果を取りこぼさず、ゲームパッドの B
+ここが持つ。取消も機体から巡回・単発ゴールの両方へ送る。
+RViz の PC を外していても結果を取りこぼさず、ゲームパッドの B
 (waypoint/resume) で停止点から再開できる。
 """
 
+import time
+from typing import Final
+
 from action_msgs.msg import GoalStatus
+from action_msgs.srv import CancelGoal
 from nav2_msgs.action import FollowWaypoints
 from nav_msgs.msg import Path
 import rclpy
@@ -27,12 +32,14 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.task import Future
 from std_msgs.msg import Bool, Empty, Int32, Int32MultiArray, String
 
 # 遅れて繋いだ購読者 (つなぎ直した RViz) にも今の状態を見せる。
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 # waypoint/next の値。走行中は次に送る点が決まっていない。
 FOLLOWING = -1
+_CANCEL_TIMEOUT: Final = 2.0
 
 
 def route_key(path: Path) -> tuple:
@@ -60,6 +67,13 @@ class WaypointRunner(Node):
         self._cancel_requested = False
         self._feedback_index: int | None = None
         self._client = ActionClient(self, FollowWaypoints, 'follow_waypoints')
+        self._cancel_clients = {
+            name: self.create_client(CancelGoal, f'{name}/_action/cancel_goal')
+            for name in ('follow_waypoints', 'navigate_to_pose')
+        }
+        self._cancel_calls: dict[str, Future] = {}
+        self._cancel_until = 0.0
+        self._cancel_accepted = False
         self._status_pub = self.create_publisher(String, 'waypoint/status', LATCHED)
         self._next_pub = self.create_publisher(Int32, 'waypoint/next', LATCHED)
         self._ready_pub = self.create_publisher(Bool, 'waypoint/ready', LATCHED)
@@ -76,7 +90,12 @@ class WaypointRunner(Node):
         self._publish_readiness()
 
     def _publish_readiness(self) -> None:
-        ready = self._client.server_is_ready()
+        if self._cancel_calls and time.monotonic() >= self._cancel_until:
+            for name, future in self._cancel_calls.items():
+                self._cancel_clients[name].remove_pending_request(future)
+            self._cancel_calls.clear()
+            self._report('Cancel response timed out; navigation may still be active')
+        ready = not self._cancel_calls and self._client.server_is_ready()
         if ready != self._ready:
             self._ready = ready
             self._ready_pub.publish(Bool(data=ready))
@@ -127,7 +146,44 @@ class WaypointRunner(Node):
             self._next = 0
             self._report('Canceled paused tour')
 
+        self._cancel_accepted = False
+        for name, client in self._cancel_clients.items():
+            # Another client may have started a goal since the previous click.
+            # Keep only the new reply, but send a fresh request to every ready server.
+            previous = self._cancel_calls.pop(name, None)
+            if previous is not None:
+                client.remove_pending_request(previous)
+            if client.service_is_ready():
+                # An empty goal_info matches goals from other clients too.
+                future = client.call_async(CancelGoal.Request())
+                self._cancel_calls[name] = future
+                future.add_done_callback(lambda done, server=name: self._on_cancel_response(
+                    server, done,
+                ))
+        if self._cancel_calls:
+            self._cancel_until = time.monotonic() + _CANCEL_TIMEOUT
+            self._publish_readiness()
+        else:
+            self._report('Neither action cancel service is reachable; check that motion stopped')
+
+    def _on_cancel_response(self, name: str, future: Future) -> None:
+        if self._cancel_calls.get(name) is not future:
+            return
+        del self._cancel_calls[name]
+        response = future.result()
+        if response.goals_canceling:
+            self._cancel_accepted = True
+            self._report(f'Cancelling {len(response.goals_canceling)} goal(s) on {name}')
+        elif response.return_code == CancelGoal.Response.ERROR_REJECTED:
+            # A cancel-all with no matching goals can also return ERROR_REJECTED.
+            if not self._cancel_calls and not self._cancel_accepted and not self._following:
+                self._report('No action acknowledged canceling a goal; check that motion stopped')
+        self._publish_readiness()
+
     def _send_segment(self) -> None:
+        if self._cancel_calls:
+            self._report('Cancel response pending - segment not sent')
+            return
         if not self._route:
             self._report('Error: no route received')
             return
@@ -159,6 +215,9 @@ class WaypointRunner(Node):
             self._following = False
             self._report('Error: FollowWaypoints goal was rejected')
             return
+        if self._cancel_requested:
+            # The cancel-all request may have reached the server before it accepted this goal.
+            handle.cancel_goal_async()
         handle.get_result_async().add_done_callback(self._on_result)
 
     def _on_feedback(self, feedback) -> None:
