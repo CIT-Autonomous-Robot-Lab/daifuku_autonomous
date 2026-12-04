@@ -137,6 +137,7 @@ TELEOP_LINEAR_SPEED=0.1 bash tools/control.sh teleop keyboard
 
 CMake・Python・Rust は1回の `colcon build` で依存順にビルドします。
 Rust だけを後段へ飛ばすと、それに依存する launch の `package.sh` が欠けるためです。
+実機では計測用の `vi_bench` をビルドしません。`vi_lib` は `vi_planner` の依存として Cargo がビルドします。
 
 | 変更したもの | やること |
 |---|---|
