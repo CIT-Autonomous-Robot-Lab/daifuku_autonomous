@@ -228,7 +228,7 @@ class OverlayTest(unittest.TestCase):
                 map_radius = 0.0 if site in {'tsukuba2026', 'tsudanuma', 'tsudanuma_exp'} else 0.4
                 self.assertEqual(params['map_penalty_radius'], map_radius)
                 self.assertEqual(params['map_penalty'], 10000)
-                self.assertEqual(params['map_extension_radius'], 0.0)
+                self.assertEqual(params['map_extension_radius'], 2.0 if site == 'tsukuba2026' else 0.0)
                 if site in {'tsudanuma', 'tsudanuma_exp', 'tsukuba2026'}:
                     self.assertFalse(params['waypoint_prefetch'])
                     self.assertFalse(params['early_start'])
@@ -243,7 +243,7 @@ class OverlayTest(unittest.TestCase):
                     )
                     expected = reference['vi_planner']['ros__parameters']
                     self.assertEqual(params['map_scale'], 1)
-                    expected.update(map_scale=1, compact_ram_limit_mb=5500)
+                    expected.update(map_scale=1, compact_ram_limit_mb=5500, map_extension_radius=2.0)
                     self.assertEqual(params, expected)
 
 
