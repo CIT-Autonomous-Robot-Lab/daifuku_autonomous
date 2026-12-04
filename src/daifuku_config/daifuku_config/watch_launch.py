@@ -28,11 +28,6 @@ from .overlay import config_files
 from .paths import SENTINEL_RESTART_CODE
 
 
-def follows_site(context):
-    """明示した構成は、次回用の site 選択には追随しない."""
-    return False
-
-
 def _on_sentinel_exit(event, context):
     """指定した非ゼロの終了コードだけを launch の終了へつなぐ."""
     if event.returncode == SENTINEL_RESTART_CODE:
@@ -57,11 +52,10 @@ def declare_watch_arg():
 
 
 def sentinel_actions(context, *args, package, config_root, packages=None, files=None,
-                     action=None, node_name=None, watch_site=False, params_dir='', **kwargs):
+                     action=None, node_name=None, params_dir='', **kwargs):
     """選んだ機能の根と入力ファイルだけを、一つの sentinel で監視する.
 
     files には合成で引数を差し替える前の入力パスを渡す。
-    watch_site は場所告知の購読だけを制御し、固定 override の監視は止めない。
     """
     from launch_ros.actions import Node
 
@@ -101,8 +95,6 @@ def sentinel_actions(context, *args, package, config_root, packages=None, files=
             'params_dir': params_dir,
             **({'files': inputs} if inputs else {}),
             'site': site,
-            'watch_site': watch_site,
-            'follow': follows_site(context),
             'digest': digest,
             'action': action,
         }],

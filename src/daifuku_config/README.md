@@ -31,7 +31,7 @@
 navigation は perception/localization/navigation、mapping は perception/mapping を
 監視し、対応する override の部分木と site メタデータだけを見ます。
 明示したスキャン構成、独自 params、extra_params_file も指紋と起動前検査へ含めます。
-`watch_site=False` は場所告知を無視する指定で、固定した override の変更検出は止めません。
+監視対象は起動時に選んだ設定です。次回用の場所告知は購読しません。
 `config_watch:=shutdown` は静止と起動前検査を満たしたとき非ゼロの専用終了コードで
 launch を終了します。`warn` は通知だけ、`off` は監視を立てません。
 
