@@ -10,6 +10,7 @@ vi_planner:
     theta_cell_num: 60           # 既定 60: 姿勢分割数。360の約数にする
     map_penalty_radius: 0.4     # 既定 0.2 [m]: 地図障害物のペナルティ帯半径
     map_penalty: 10000          # 既定 10000: 地図障害物近傍のペナルティ
+    map_extension_radius: 0.0  # [m]: 自由領域の外側に追加する計画状態の範囲。0で無効
     costmap_multiplier: 1.0    # 既定 1.0: 静的コスト地図を配信する場所での画素値の倍率
     scan_penalty_radius: 0.4    # 既定 0.1 [m]: スキャン障害物のペナルティ帯半幅
     scan_penalty: 10000         # 既定 10000: スキャンのペナルティ。0で無効
@@ -24,8 +25,6 @@ vi_planner:
     # compact_sink_dir: ""       # 既定 "": 自動選択。指定時はRAM上限より優先
 
     # 経路と追従
-    boundary_recovery_radius_m: 2.0  # 既定 0.0 [m]: 通常方策に戻る脱出候補の範囲
-    boundary_recovery_blind_rear_deg: 80.0  # 既定 0.0 [deg]: 脱出時に未観測とする後方扇形の全幅
     max_rollout_steps: 10000     # 既定 10000: 経路生成の最大手数
     path_spacing: 0.05           # 既定 0.05 [m]: 出力経路の補間間隔
     control_frequency: 10.0      # 既定 10.0 [Hz]: 指令・入力処理の周期。局所計算の周期ではない

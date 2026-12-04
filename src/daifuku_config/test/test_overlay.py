@@ -213,6 +213,7 @@ class OverlayTest(unittest.TestCase):
         removed = {
             'goal_tolerance_xy', 'goal_tolerance_deg', 'waypoint_pause_sec',
             'safety_radius', 'safety_radius_penalty',
+            'boundary_recovery_radius_m', 'boundary_recovery_blind_rear_deg',
         }
         for path in sorted((root / 'sites').glob('*/overrides.yaml')):
             site = path.parent.name
@@ -227,8 +228,7 @@ class OverlayTest(unittest.TestCase):
                 map_radius = 0.0 if site in {'tsukuba2026', 'tsudanuma', 'tsudanuma_exp'} else 0.4
                 self.assertEqual(params['map_penalty_radius'], map_radius)
                 self.assertEqual(params['map_penalty'], 10000)
-                self.assertEqual(params['boundary_recovery_radius_m'], 2.0)
-                self.assertEqual(params['boundary_recovery_blind_rear_deg'], 80.0)
+                self.assertEqual(params['map_extension_radius'], 0.0)
                 if site in {'tsudanuma', 'tsudanuma_exp', 'tsukuba2026'}:
                     self.assertFalse(params['waypoint_prefetch'])
                     self.assertFalse(params['early_start'])
