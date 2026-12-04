@@ -104,7 +104,7 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
 
     common_names = [
         'namespace', 'use_namespace', 'use_sim_time', 'autostart',
-        'use_respawn', 'log_level', 'overrides', 'extra_params_file',
+        'use_respawn', 'log_level',
         'localization', 'emcl2_package',
     ]
     common: dict[str, str | LaunchConfiguration] = {
@@ -118,7 +118,7 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
     needs_lifecycle_map = site is None or autostart is False
     common['map_server_backend'] = 'nav2' if needs_lifecycle_map else 'vq'
     navigation = common | {name: LaunchConfiguration(name) for name in [
-        'map', 'params_file', 'params_dir', 'bond_params_file', 'velocity_smoother',
+        'map', 'params_file', 'bond_params_file', 'velocity_smoother',
         'stop_zone_mask',
     ]}
     navigation['costmap_yaml'] = LaunchConfiguration('costmap_yaml', default='')
@@ -142,7 +142,7 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
             'daifuku_perception', 'scan_pipeline.launch.py', localization_scan_arguments(),
         ))
 
-    # 合成をここで呼ばず Action として並べ、後続の解決と include に更新済み引数を渡す。
+    # 公開入口で一度合成し、後続の解決と include に合成済みのファイルを渡す。
     return [
         OpaqueFunction(function=params.compose, kwargs={
             'package': 'daifuku_navigation', 'config_root': navigation_root,
