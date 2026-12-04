@@ -72,6 +72,7 @@ class TestStopZone(suite.NavigationProbe):
         self.assertTrue(ZONE_X[0] <= x < ZONE_X[1], f'true center x={x:.3f} outside {ZONE_X}')
 
     def test_00_stop_hold_rejects_early_stop_and_frozen_ground_truth(self) -> None:
+        self.spin_until(lambda: self.truth is not None, 30, 'initial ground truth')
         with self.assertRaisesRegex(AssertionError, 'outside'):
             self.assert_stays_stopped('before entering the zone', self.assert_inside_zone)
 

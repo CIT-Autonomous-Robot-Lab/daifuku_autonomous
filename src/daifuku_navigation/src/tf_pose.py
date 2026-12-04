@@ -12,11 +12,12 @@
 # limitations under the License.
 """Compose the latest map correction with the latest odometry for the Rust planner."""
 
-from daifuku_navigation_launch.node_main import spin_until_signal
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from rclpy.node import Node
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
+
+from daifuku_navigation_launch.node_main import spin_until_signal
 
 
 class TfPose(Node):

@@ -33,6 +33,7 @@ def generate_test_description() -> LaunchDescription:
 class TestGateRecovery(suite.NavigationProbe):
 
     def test_position_loss_requires_b_after_odometry_returns(self) -> None:
+        self.assertTrue(self.navigate.wait_for_server(timeout_sec=60), 'navigate_to_pose server')
         nav_commands: list[Twist] = []
         mux_commands: list[Twist] = []
         self.node.create_subscription(Twist, 'cmd_vel_nav', nav_commands.append, 10)
