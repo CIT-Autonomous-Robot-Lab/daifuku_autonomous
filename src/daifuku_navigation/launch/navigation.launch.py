@@ -12,9 +12,9 @@
 # limitations under the License.
 """計画用地図と VI だけを起動する内部コンポーネント."""
 
+from collections.abc import Iterator, Mapping
 import os
 import re
-from collections.abc import Iterator, Mapping
 from typing import Final
 
 from ament_index_python.packages import get_package_share_directory
