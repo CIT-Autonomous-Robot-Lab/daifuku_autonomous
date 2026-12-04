@@ -90,12 +90,13 @@ RViz プラグインなので、実機イメージ (`ros:humble-ros-base`) で�
 | `/waypoint/cancel` | `std_msgs/Empty` | パネル → 機体 | 巡回・単発ゴールを取り消し、停止点から再開できなくする |
 | `/waypoint/status` | `std_msgs/String`（latch） | 機体 → パネル | 状態の文 |
 | `/waypoint/next` | `std_msgs/Int32`（latch） | 機体 → パネル | 次に送る点。走行中は -1 |
-| `/waypoint/ready` | `std_msgs/Bool`（latch） | 機体 → パネル | 機体側で `follow_waypoints` を発見済み |
+| `/waypoint/ready` | `std_msgs/Bool`（latch） | 機体 → パネル | `follow_waypoints` を発見済みで、取消応答を待っていない |
 
 状態は latch なので、PC をつなぎ直すと今の状態がそのまま見える。`/waypoint/status` は
 rosbag にも残る。
 パネルの Start と Resume は、機体から準備完了が届くまで有効にならない。
-準備前の要求を機体側で保留して、後から発進することはない。パネルと機体は対応版を組み合わせる。
+準備前の要求を機体側で保留して、後から発進することはない。機体を先に更新し、
+旧版の機体に新版のパネルをつながない。旧版の機体はパネルからの取消要求だけではゴールを止めない。
 
 - **区間をまたいだ先読みはたぶん効かない。** ゴールに入るのは区間の点だけで、
   `/waypoint/route` には順路全体が流れる。`vi_planner` がどちらを見て「次」を決めるかは
