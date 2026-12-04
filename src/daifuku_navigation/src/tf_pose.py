@@ -12,9 +12,8 @@
 # limitations under the License.
 """Compose the latest map correction with the latest odometry for the Rust planner."""
 
+from daifuku_navigation_launch.node_main import spin_until_signal
 from geometry_msgs.msg import PoseWithCovarianceStamped
-import rclpy
-from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -61,15 +60,7 @@ class TfPose(Node):
 
 def main() -> None:
     """Run the pose adapter until launch shuts down."""
-    rclpy.init()
-    node = TfPose()
-    try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_until_signal(TfPose)
 
 
 if __name__ == '__main__':

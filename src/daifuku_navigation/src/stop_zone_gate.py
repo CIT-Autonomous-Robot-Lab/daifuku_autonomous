@@ -16,19 +16,16 @@ from math import hypot, isfinite
 from pathlib import Path
 from typing import Final
 
+from daifuku_navigation_launch.node_main import spin_until_signal
+from daifuku_navigation_launch.stop_zone_state import StopZoneState
+from daifuku_navigation_launch.stop_zones import BACKGROUND_SHADE, StopMask
 from geometry_msgs.msg import Point, Transform, Twist
 from nav_msgs.msg import Odometry
-import rclpy
-from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from std_msgs.msg import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
-
-from daifuku_navigation_launch.stop_zone_state import StopZoneState
-from daifuku_navigation_launch.stop_zones import BACKGROUND_SHADE, StopMask
-
 
 _ODOM_MAX_AGE_NS: Final = 1_000_000_000
 _MAP_TF_MAX_AGE_NS: Final = 30_000_000_000
@@ -148,17 +145,7 @@ class StopZoneGate(Node):
 
 def main() -> None:
     """Run the gate until navigation shuts down."""
-    rclpy.init()
-    node = None
-    try:
-        node = StopZoneGate()
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
-        return
-    finally:
-        if node is not None:
-            node.destroy_node()
-        rclpy.try_shutdown()
+    spin_until_signal(StopZoneGate)
 
 
 if __name__ == '__main__':
