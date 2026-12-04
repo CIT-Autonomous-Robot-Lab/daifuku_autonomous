@@ -85,7 +85,11 @@ def test_sentinel_does_not_listen_for_site_selection_with_old_parameters(
     try:
         node = ConfigSentinel()
         try:
-            topics = {name for name, _ in node.get_topic_names_and_types()}
+            topics = {
+                name for name, _ in node.get_subscriber_names_and_types_by_node(
+                    node.get_name(), node.get_namespace(),
+                )
+            }
             assert '/odom' in topics
             assert SITE_TOPIC not in topics
         finally:
