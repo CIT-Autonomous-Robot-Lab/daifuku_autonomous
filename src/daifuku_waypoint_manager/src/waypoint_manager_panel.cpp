@@ -53,9 +53,10 @@ constexpr char kStopsTopic[] = "/waypoint/stops";
 constexpr char kStartTopic[] = "/waypoint/start";
 constexpr char kResumeTopic[] = "/waypoint/resume";
 constexpr char kCancelTopic[] = "/waypoint/cancel";
-// waypoint_runner の状態。どちらも latch なので、つなぎ直したときにも届く。
+// waypoint_runner の状態は latch するので、つなぎ直したときにも届く。
 constexpr char kStatusTopic[] = "/waypoint/status";
 constexpr char kNextTopic[] = "/waypoint/next";
+constexpr char kReadyTopic[] = "/waypoint/ready";
 // /waypoint/next の値。走行中は次に送る点が決まっていない。
 constexpr int kFollowing = -1;
 constexpr char kActionName[] = "/follow_waypoints";
@@ -164,6 +165,15 @@ void WaypointManagerPanel::onInitialize()
         robot_next_ = index;
         updateButtons();
         publishMarkers(false);
+      }, Qt::QueuedConnection);
+    });
+  ready_subscription_ = node_->create_subscription<std_msgs::msg::Bool>(
+    kReadyTopic, rclcpp::QoS(1).transient_local(),
+    [this](std_msgs::msg::Bool::SharedPtr ready) {
+      const bool value = ready->data;
+      QMetaObject::invokeMethod(this, [this, value]() {
+        robot_ready_ = value;
+        updateButtons();
       }, Qt::QueuedConnection);
     });
   // Cancel が名指しではなくこちらを使う。action クライアントを 2 つ持たずに済む
@@ -908,8 +918,9 @@ void WaypointManagerPanel::updateButtons()
 {
   // 走っているか・止まっているかは waypoint_runner の /waypoint/next で知る。
   const bool cancelling = cancel_bursts_ > 0;
-  start_button_->setEnabled(!waypoints_.empty() && !cancelling && robot_next_ != kFollowing);
-  resume_button_->setEnabled(!cancelling && robot_next_ > 0);
+  start_button_->setEnabled(
+    robot_ready_ && !waypoints_.empty() && !cancelling && robot_next_ != kFollowing);
+  resume_button_->setEnabled(robot_ready_ && !cancelling && robot_next_ > 0);
   // **Cancel は常に押せる。** パネルが巡回を持っているかどうかと、機体が走って
   // いるかどうかは別のこと — RViz を立て直した後、
   // サーバが見えなくなって諦めた後は、どれもパネルがゴールを持っていないまま
