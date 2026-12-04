@@ -6,7 +6,8 @@ BindsTo=sys-subsystem-net-devices-eth0.device
 After=sys-subsystem-net-devices-eth0.device chrony.service
 
 [Service]
-ExecStart=/usr/sbin/phc2sys -s CLOCK_REALTIME -c eth0 -O 0 -l 5
+# 起動後にシステム時計が大きく補正されても PHC を合わせる。
+ExecStart=/usr/sbin/phc2sys -s CLOCK_REALTIME -c eth0 -O 0 -S 0.5 -l 5
 Restart=always
 RestartSec=2
 

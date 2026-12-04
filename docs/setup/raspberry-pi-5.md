@@ -180,13 +180,33 @@ echo 1f00098000.pwm | sudo tee /sys/bus/platform/drivers/rpi-pwm/bind
 `/sys/class/pwm` は再起動するまで root のままです**（udev はデバイスの add でしか
 発火しない）。プロビジョニング後の再起動はグループ反映だけの話ではありません。
 
-ロボット LAN にルータが無い構成では、`--gateway none` と `--wifi-ssid` が要ります
-（[`tools/image/README.md`](../../tools/image/README.md#2-カードを作る)）。あわせて、
+ロボット LAN にルータがなく、初回セットアップの通信を Wi-Fi に通す場合は
+`--gateway none` と `--wifi-ssid` を指定します
+（[`tools/image/README.md`](../../tools/image/README.md#2-カードを作る)）。
+
 **Pi 5 は RTC のバックアップ電池が無いと過去の時刻で起動します**。NTP が効く前に
 apt が走ると全リポジトリが `Release file ... is not valid yet` で拒否されるので、
 NTP に接続し、[時刻が合ったことを確認](../usage/troubleshooting.md#raspberry-pi-と-pc-の時刻がずれる)
 してから `sudo bash tools/image/provision.sh` をやり直してください。
 初回セットアップ前で `systemd-timesyncd` を使っている場合は `sudo timedatectl set-ntp true` で自動同期を有効にします。
+
+#### インターネットがない現場で RViz PC と時刻を合わせる
+
+RViz PC（`192.168.1.1`）をロボット LAN の NTP サーバーにし、Pi（`192.168.1.50`）からの
+UDP 123 を許可します。NixOS の運用例では、PC 側の Chrony で `allow 192.168.1.50/32` と
+`local stratum 10` を設定します。上流 NTP がなくても Pi を PC の時計に合わせられますが、
+PC 自体の時計が正確な UTC になるわけではありません。PC がいないときに Pi は公開 NTP へフォールバックしません。
+
+- 新しくカードを作る場合は、`create_image.py all` または `configure` に
+  `--ntp-server 192.168.1.1` を渡します。初回の apt や Docker の取得には別途インターネット接続が必要です。
+- 既存の Pi へ反映する場合は、走行と録画を止め、`/etc/chrony/chrony.conf` を退避します。
+  `/etc/daifuku/provision.env` に `DAIFUKU_NTP_SERVER=192.168.1.1` を設定し、新しい
+  チェックアウトから `sudo bash tools/image/provision.sh` を実行します。この処理は
+  時刻設定だけでなくホストのセットアップ全体を再実行します。新しい gPTP のサービス定義は
+  その後の再起動で稼働中のプロセスに反映されます。
+
+`chronyc sources -n` で `^* 192.168.1.1` を、`chronyc tracking` で `Leap status` が
+`Normal` であることを確認します。Mid-360 側は [gPTP の確認](lidar.md#時刻同期)を行います。
 
 ### 2. 起動する
 
