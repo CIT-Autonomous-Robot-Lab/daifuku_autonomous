@@ -28,9 +28,9 @@ MAPS = ROOT / "src/daifuku_maps/maps/tsukuba2026"
 
 
 @pytest.mark.parametrize("name,digest", [
-    ("tsukuba2026.pgm", "ec4b21ec16ccf6cd7474f73f77ef7962b6e7a2b36183b06b8b2f69dd359b01d6"),
-    ("tsukuba2026_modified.pgm", "5ec373a9fd52375f82fa503950546b4f2a1b7c2590a48bb5c7c71cbe6dc62e8f"),
-    ("tsukuba2026_modified_030m.pgm", "911fc605639cda25b4c8ef873349db6d1960ee27512d707c6f2109f4f7bb7197"),
+    ("tsukuba2026_localization_020m.pgm", "ec4b21ec16ccf6cd7474f73f77ef7962b6e7a2b36183b06b8b2f69dd359b01d6"),
+    ("tsukuba2026_navigation_020m.pgm", "5ec373a9fd52375f82fa503950546b4f2a1b7c2590a48bb5c7c71cbe6dc62e8f"),
+    ("tsukuba2026_navigation_030m.pgm", "911fc605639cda25b4c8ef873349db6d1960ee27512d707c6f2109f4f7bb7197"),
 ])
 def test_provided_map_pixels_are_preserved(name: str, digest: str) -> None:
     # Given: fingerprints of the original and edited maps after downsampling.
@@ -49,13 +49,13 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     localization = yaml.safe_load((MAPS.parent / maps["localization"]).read_text(encoding="utf-8"))
     # Then: planning uses the edit, localization uses the original in the same frame.
     assert maps == {
-        "navigation": "tsukuba2026/tsukuba2026_modified.yaml",
-        "localization": "tsukuba2026/tsukuba2026.yaml",
+        "navigation": "tsukuba2026/tsukuba2026_navigation_020m.yaml",
+        "localization": "tsukuba2026/tsukuba2026_localization_020m.yaml",
         "pointcloud": "tsukuba2026/tsukuba2026.pcd",
     }
-    assert navigation["image"] == "tsukuba2026_modified.pgm"
+    assert navigation["image"] == "tsukuba2026_navigation_020m.pgm"
     assert navigation["resolution"] == 0.2
-    assert localization["image"] == "tsukuba2026.pgm"
+    assert localization["image"] == "tsukuba2026_localization_020m.pgm"
     assert navigation | {"image": localization["image"], "resolution": localization["resolution"]} == localization
     assert localization["resolution"] == 0.2
     assert localization["origin"] == [-239.888, -81.802, 0.0]

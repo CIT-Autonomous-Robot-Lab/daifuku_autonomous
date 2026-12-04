@@ -57,8 +57,8 @@ def main() -> None:
         costmap['origin'], costmap['resolution'],
     ) or occupancy['resolution'] != 0.30:
         raise MapGeometryError('2 枚の出力の原点と解像度 (0.30 m) を揃えてください')
-    source = load_pgm(MAPS / 'tsukuba2026_navigation_roadway_side_only.pgm')
-    ink = load_pgm(MAPS / 'tsukuba2026_path.pgm') != 255
+    source = load_pgm(MAPS / 'tsukuba2026_navigation_roadway_side_only_005m.pgm')
+    ink = load_pgm(MAPS / 'tsukuba2026_path_centerline_005m.pgm') != 255
     height, width = source.shape
     if ink.shape != source.shape or height % SCALE or width % SCALE or not ink.any():
         raise MapGeometryError('原図と同寸で経路線のある画像が必要です')
