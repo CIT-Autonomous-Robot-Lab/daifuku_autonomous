@@ -119,7 +119,7 @@ def _assemble_navigation(context: LaunchContext, *, site: str | None):
     common['map_server_backend'] = 'nav2' if needs_lifecycle_map else 'vq'
     navigation = common | {name: LaunchConfiguration(name) for name in [
         'map', 'params_file', 'params_dir', 'bond_params_file', 'velocity_smoother',
-        'stop_zone_mask',
+        'boundary_recovery_mask', 'stop_zone_mask',
     ]}
     navigation['costmap_yaml'] = LaunchConfiguration('costmap_yaml', default='')
     localization_names = LOCALIZATION_PARAMETER_ARGUMENTS + (
