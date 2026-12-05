@@ -20,28 +20,37 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+import pytest
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[3]
 MAPS = ROOT / "src/daifuku_maps/maps/tsukuba2026"
-WAYPOINTS = ROOT / "src/daifuku_maps/waypoints/waypoints_tsukuba2026_v1.1.yaml"
+WAYPOINTS = ROOT / "src/daifuku_maps/waypoints"
 
 
-def test_supplied_waypoints_are_preserved() -> None:
+@pytest.mark.parametrize("route_version,digest", [
+    ("v1.1", "fe81d92ba3d89804e6f666c08a0ed7c362a7e9bf8218306632b3250ec4aa052e"),
+    ("v1.3", "f7fcb326cbbff45e191ab0930264313b709b9eb66ec5bce70cc0700f18053f81"),
+])
+def test_supplied_waypoints_are_preserved(route_version: str, digest: str) -> None:
     # Given: the supplied route's independent fingerprint.
     # When: the installed route source is read.
-    actual = hashlib.sha256(WAYPOINTS.read_bytes()).hexdigest()
+    actual = hashlib.sha256((WAYPOINTS / f"waypoints_tsukuba2026_{route_version}.yaml").read_bytes()).hexdigest()
     # Then: positions, stop flags, and orientations remain the supplied values.
-    assert actual == "fe81d92ba3d89804e6f666c08a0ed7c362a7e9bf8218306632b3250ec4aa052e"
+    assert actual == digest
 
 
-def test_waypoint_poses_are_in_free_cells_of_the_selected_map(monkeypatch) -> None:
+@pytest.mark.parametrize("route_version", ["v1.1", "v1.3"])
+def test_waypoint_poses_are_in_free_cells_of_the_selected_map(
+    monkeypatch: pytest.MonkeyPatch, route_version: str,
+) -> None:
     # Given: the public profile, its map metadata, and the supplied route.
     profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
-    selected = MAPS.parent / profile["site"]["map"]["navigation"]
+    selected = (MAPS / "tsukuba2026_navigation_020m.yaml" if route_version == "v1.1"
+                else MAPS.parent / profile["site"]["map"]["navigation"])
     metadata = yaml.safe_load(selected.read_text(encoding="utf-8"))
-    route = yaml.safe_load(WAYPOINTS.read_text(encoding="utf-8"))
+    route = yaml.safe_load((WAYPOINTS / f"waypoints_tsukuba2026_{route_version}.yaml").read_text(encoding="utf-8"))
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 14466 * 8604)
     with Image.open(selected.parent / metadata["image"]) as image:
         pixels = np.asarray(image)

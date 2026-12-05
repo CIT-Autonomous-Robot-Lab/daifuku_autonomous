@@ -1,7 +1,7 @@
 # 提供された2026地図を使う。2025や旧GLIM地図の順路は共用しない。
 site:
   map:
-    navigation: tsukuba2026/tsukuba2026_navigation_020m.yaml  # /map: 編集済み地図の0.20 m版
+    navigation: tsukuba2026/tsukuba2026_navigation_roadway_side_only_015m.yaml  # /map: 車道側の0.15 m試験地図
     localization: tsukuba2026/tsukuba2026_localization_020m.yaml  # /map_loc: 未編集地図の0.20 m版
     pointcloud: tsukuba2026/tsukuba2026.pcd
 
@@ -18,8 +18,8 @@ daifuku_navigation:
   vi_planner:
     ros__parameters:
       solver: frontier2d_sparse_compact
-      map_scale: 1  # 0.20 mの計画用地図をそのまま使う
-      compact_ram_limit_mb: 5500  # 既定 0: 約5,342 MiBの値関数をRAMに置く
+      map_scale: 1  # 0.15 mの計画用地図をそのまま使う
+      compact_ram_limit_mb: 5500  # compactの出力をRAMに置くための上限（MiB）
       map_penalty_radius: 0.0  # 共通 0.4 [m]: 計画用地図の障害物を追加で膨張させない
       map_extension_radius: 2.0  # [m]: 自由領域の外側に計画状態を追加する半径
       action_names: ["forward", "back", "right", "rightfwsl", "rightfw", "left", "leftfwsl", "leftfw"]  # 既定 6手: 津田沼と同じ8手
