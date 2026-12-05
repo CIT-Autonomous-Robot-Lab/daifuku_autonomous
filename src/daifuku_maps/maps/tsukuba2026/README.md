@@ -11,7 +11,8 @@ PGMはGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`�
 
 | 用途 | ファイル |
 | --- | --- |
-| 計画用 `/map`（車道側、0.15 m） | `tsukuba2026_navigation_roadway_side_only_015m.yaml` / `.pgm` |
+| 計画用 `/map`（車道側、0.15 m、v1.1） | `tsukuba2026_navigation_roadway_side_only_015m_v1.1.yaml` / `.pgm` |
+| 旧0.15 m計画地図（v1.0、ファイル名は従来どおり） | `tsukuba2026_navigation_roadway_side_only_015m.yaml` / `.pgm` |
 | 従来の計画地図（0.20 m） | `tsukuba2026_navigation_020m.yaml` / `.pgm` |
 | 2D自己位置推定用 `/map_loc`（0.20 m） | `tsukuba2026_localization_020m.yaml` / `.pgm` |
 | 比較用の計画地図（0.30 m） | `tsukuba2026_navigation_030m.yaml` / `.pgm` |
@@ -20,7 +21,7 @@ PGMはGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`�
 | 車道側の原図・経路線（0.05 m） | `tsukuba2026_navigation_roadway_side_only_005m.pgm` / `tsukuba2026_path_centerline_005m.pgm` |
 | EMCL3D自己位置推定用 | `tsukuba2026.pcd` |
 | 試験用順路（v1.3、2026-12-05） | `../../waypoints/waypoints_tsukuba2026_v1.3.yaml` |
-| 一時停止帯（0.15 m、v1.2） | `tsukuba2026_stop_bands_015m_v1.2.pgm` |
+| 一時停止帯（0.15 m、v1.3） | `tsukuba2026_stop_bands_015m_v1.3.pgm` |
 | 従来の順路 | `../../waypoints/waypoints_tsukuba2026_v1.1.yaml`（旧版は`_v1.0`） |
 
 0.20 m版は3617 × 2151セル、0.30 m版は2411 × 1434セル。原点は共通で`[-239.888, -81.802, 0.0]`。
@@ -29,21 +30,24 @@ Pi 5のセンサー再生試験では、従来の0.20 m計画地図でv1.1の隣
 15点（うち停止点12点）で、どちらも提供されたまま配置する。
 以前のGLIM地図・市役所参照経路とは座標が異なるため共用しない。
 
-0.15 mの試験地図は、提供された `map_20261205_02.pgm` から3×3画素の最小値で縮小した。
-この原図は `20261204.zip` の `tsukuba2026_navigation_車道側のみ.pgm` と同一で、
+0.15 mのv1.1は、提供された `map_20261205_03.pgm` から3×3画素の最小値で縮小した。
+原図のSHA-256は `0a3f3fdf8e6d2d51b137e53faba4738cd1876c69e424aff0490c703c5646741d`。
+旧版は `map_20261205_02.pgm` を同じ方法で縮小した。この旧原図は
+`20261204.zip` の `tsukuba2026_navigation_車道側のみ.pgm` と同一で、
 SHA-256は `698bd1670ebaea916ccb176154960fd60d48e6266223b5e39e0b1c7f1cdaa1d7`。
 リポジトリ内の `tsukuba2026_navigation_roadway_side_only_005m.pgm` とは別の原図。
 試験地図は4,822 × 2,868セルで、元の原点と閾値を保つ。VIは `map_scale: 1` で使う。
 別添の経路線・停止帯はこの地図に混ぜていない。
 
 12月5日提供の3点は座標・姿勢を変えずに収録し、試験地図では3点とも自由セルに入る。
-既定値と現地調整値の両方で静止計画を試し、WP0→WP1 は成功、WP1→WP2 は `NoAction` だった。
+旧版では、既定値と現地調整値の両方で静止計画を試し、WP0→WP1 は成功、WP1→WP2 は `NoAction` だった。
 全区間の走行や停止帯での停止は未検証のため、走行用としては使用しない。
 
 ### 一時停止帯
 
-提供された `stop_bands_inverse.pgm` を各3×3画素の最小値で同じ原点・範囲の0.15 mに縮小し、
-0は停止対象外のため、v1.2では白（255）の背景を除いて全帯に5を加えた。
+v1.3は `stop_bands_fix_WIP.pgm` から、5〜85の5刻みの番号だけを抽出して同じ原点・範囲の
+0.15 mに縮小した。0と中間色は停止番号にせず、白（255）として扱う。
+旧版のv1.2は `stop_bands_inverse.pgm` を各3×3画素の最小値で縮小し、白を除いて全帯に5を加えた。
 17個の帯の値は5、10、…、85で、複数の番号が同じセルに重なる箇所はない。
 計画地図や自己位置推定用地図には混ぜない。
 
