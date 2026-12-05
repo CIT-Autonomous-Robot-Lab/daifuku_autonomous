@@ -24,6 +24,8 @@
 `OVERRIDES` や `site` ファイルから場所を暗黙に取り込みません。
 場所別の入口だけが固定した場所とスキャン構成を指定します。
 任意の `site.map.stop_zones` は、既定の全白マスクを場所別の停止マスクに差し替えます。
+`navigation/nav2/stop_zone_gate.yaml` の `max_stop_step` は最初の停止以降に受理する番号差の上限（1〜254）です。
+場所別では `daifuku_navigation.stop_zone_gate.ros__parameters.max_stop_step` で上書きします。
 形式と運用は[停止領域で B ボタンを待つ](../../docs/usage/navigation.md#停止領域で-b-ボタンを待つ)
 を参照してください。
 

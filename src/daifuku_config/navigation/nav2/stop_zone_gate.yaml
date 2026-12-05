@@ -1,0 +1,3 @@
+stop_zone_gate:
+  ros__parameters:
+    max_stop_step: 254  # 既定 254: 停止番号の差に実質上限を設けない

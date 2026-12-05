@@ -14,7 +14,7 @@
 
 from typing import Final
 
-from .stop_zones import BACKGROUND_SHADE, FIRST_STOP_SHADE
+from .stop_zones import BACKGROUND_SHADE
 
 
 _STATIONARY_NS: Final = 250_000_000
@@ -23,10 +23,11 @@ _STATIONARY_NS: Final = 250_000_000
 class StopZoneState:
     """Track progress and keep stop holds independent of the next number."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_stop_step: int = BACKGROUND_SHADE - 1) -> None:
         self.shade: int | None = None
         self.waiting: int | None = None
-        self._next_shade = FIRST_STOP_SHADE
+        self._last_shade = 0
+        self._max_stop_step = max_stop_step
         self._seen_position = False
         self._fault_latched = False
         self._stationary_since: int | None = None
@@ -44,8 +45,9 @@ class StopZoneState:
             self._stationary_since = None
             return
         self._seen_position = True
-        if self.waiting is None and self._next_shade <= shade < BACKGROUND_SHADE:
-            self._next_shade = shade + 1
+        if (self.waiting is None and self._last_shade < shade < BACKGROUND_SHADE
+                and (self._last_shade == 0 or shade - self._last_shade <= self._max_stop_step)):
+            self._last_shade = shade
             self.waiting = shade
             self._stationary_since = None
             self._notified = False

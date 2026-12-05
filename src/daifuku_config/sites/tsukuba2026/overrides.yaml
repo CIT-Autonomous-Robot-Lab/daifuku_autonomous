@@ -12,6 +12,9 @@ daifuku_perception:
       max_height: 2.00  # 既定 0.50: tsudanumaと同じ計画用の高さ帯
 
 daifuku_navigation:
+  stop_zone_gate:
+    ros__parameters:
+      max_stop_step: 5  # 既定 254: 停止番号は5刻み
   velocity_smoother:
     ros__parameters:
       max_velocity: [1.0, 0.0, 3.14]  # 既定 [0.4, 0.0, 1.0]: tsudanumaの行動上限に合わせる
