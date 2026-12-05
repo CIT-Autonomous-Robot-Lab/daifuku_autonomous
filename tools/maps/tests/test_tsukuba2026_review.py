@@ -35,6 +35,8 @@ MAPS = ROOT / "src/daifuku_maps/maps/tsukuba2026"
      "a26f47686de2e51744c703aa7dbe10ca677b1eec1528dd9fb2fc7faf4b06e74d"),
     ("tsukuba2026_navigation_roadway_side_only_015m_v1.1.pgm",
      "96abd2bdff8ca86325f7cbb0f6a477eb62f670d2a74b2f32ea3e493b43feb6d6"),
+    ("tsukuba2026_navigation_roadway_side_only_015m_v1.2.pgm",
+     "90e9f759e29ce6508c9ef22c785bbb80d160a9a0e79e2983f88fff6213fbd312"),
     ("tsukuba2026_stop_bands_015m_v1.2.pgm",
      "24295141d14e37f68a9bd0000d779760703acf58259e448ed87257adee34f4a0"),
     ("tsukuba2026_stop_bands_015m_v1.3.pgm",
@@ -57,12 +59,12 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     localization = yaml.safe_load((MAPS.parent / maps["localization"]).read_text(encoding="utf-8"))
     # Then: planning uses the edit, localization uses the original in the same frame.
     assert maps == {
-        "navigation": "tsukuba2026/tsukuba2026_navigation_roadway_side_only_015m_v1.1.yaml",
+        "navigation": "tsukuba2026/tsukuba2026_navigation_roadway_side_only_015m_v1.2.yaml",
         "localization": "tsukuba2026/tsukuba2026_localization_020m.yaml",
         "pointcloud": "tsukuba2026/tsukuba2026.pcd",
         "stop_zones": "tsukuba2026/tsukuba2026_stop_bands_015m_v1.3.pgm",
     }
-    assert navigation["image"] == "tsukuba2026_navigation_roadway_side_only_015m_v1.1.pgm"
+    assert navigation["image"] == "tsukuba2026_navigation_roadway_side_only_015m_v1.2.pgm"
     assert navigation["resolution"] == 0.15
     assert localization["image"] == "tsukuba2026_localization_020m.pgm"
     assert navigation | {"image": localization["image"], "resolution": localization["resolution"]} == localization

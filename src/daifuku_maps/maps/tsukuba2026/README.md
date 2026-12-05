@@ -11,7 +11,8 @@ PGMはGit LFSで管理する。取得時はGit LFSを導入して`git lfs pull`�
 
 | 用途 | ファイル |
 | --- | --- |
-| 計画用 `/map`（車道側、0.15 m、v1.1） | `tsukuba2026_navigation_roadway_side_only_015m_v1.1.yaml` / `.pgm` |
+| 計画用 `/map`（車道側、0.15 m、v1.2） | `tsukuba2026_navigation_roadway_side_only_015m_v1.2.yaml` / `.pgm` |
+| 旧0.15 m計画地図（v1.1） | `tsukuba2026_navigation_roadway_side_only_015m_v1.1.yaml` / `.pgm` |
 | 旧0.15 m計画地図（v1.0、ファイル名は従来どおり） | `tsukuba2026_navigation_roadway_side_only_015m.yaml` / `.pgm` |
 | 従来の計画地図（0.20 m） | `tsukuba2026_navigation_020m.yaml` / `.pgm` |
 | 2D自己位置推定用 `/map_loc`（0.20 m） | `tsukuba2026_localization_020m.yaml` / `.pgm` |
@@ -30,9 +31,9 @@ Pi 5のセンサー再生試験では、従来の0.20 m計画地図でv1.1の隣
 15点（うち停止点12点）で、どちらも提供されたまま配置する。
 以前のGLIM地図・市役所参照経路とは座標が異なるため共用しない。
 
-0.15 mのv1.1は、提供された `map_20261205_03.pgm` から3×3画素の最小値で縮小した。
-原図のSHA-256は `0a3f3fdf8e6d2d51b137e53faba4738cd1876c69e424aff0490c703c5646741d`。
-旧版は `map_20261205_02.pgm` を同じ方法で縮小した。この旧原図は
+0.15 mのv1.2は、提供された `map_20261205_04.pgm` から3×3画素の最小値で縮小した。
+原図のSHA-256は `0f0a96c41cba480d311d0118a4696329d7417c5aa99287d36dce738380ebb1b9`。
+v1.1は `map_20261205_03.pgm`、v1.0は `map_20261205_02.pgm` を同じ方法で縮小した。このv1.0の原図は
 `20261204.zip` の `tsukuba2026_navigation_車道側のみ.pgm` と同一で、
 SHA-256は `698bd1670ebaea916ccb176154960fd60d48e6266223b5e39e0b1c7f1cdaa1d7`。
 リポジトリ内の `tsukuba2026_navigation_roadway_side_only_005m.pgm` とは別の原図。
@@ -40,7 +41,7 @@ SHA-256は `698bd1670ebaea916ccb176154960fd60d48e6266223b5e39e0b1c7f1cdaa1d7`。
 別添の経路線・停止帯はこの地図に混ぜていない。
 
 12月5日提供の3点は座標・姿勢を変えずに収録し、試験地図では3点とも自由セルに入る。
-旧版では、既定値と現地調整値の両方で静止計画を試し、WP0→WP1 は成功、WP1→WP2 は `NoAction` だった。
+v1.0では、既定値と現地調整値の両方で静止計画を試し、WP0→WP1 は成功、WP1→WP2 は `NoAction` だった。
 全区間の走行や停止帯での停止は未検証のため、走行用としては使用しない。
 
 ### 一時停止帯
