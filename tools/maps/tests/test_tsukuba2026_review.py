@@ -33,6 +33,8 @@ MAPS = ROOT / "src/daifuku_maps/maps/tsukuba2026"
     ("tsukuba2026_navigation_030m.pgm", "911fc605639cda25b4c8ef873349db6d1960ee27512d707c6f2109f4f7bb7197"),
     ("tsukuba2026_navigation_roadway_side_only_015m.pgm",
      "a26f47686de2e51744c703aa7dbe10ca677b1eec1528dd9fb2fc7faf4b06e74d"),
+    ("tsukuba2026_stop_bands_015m_v1.2.pgm",
+     "24295141d14e37f68a9bd0000d779760703acf58259e448ed87257adee34f4a0"),
 ])
 def test_provided_map_pixels_are_preserved(name: str, digest: str) -> None:
     # Given: fingerprints of the original and edited maps after downsampling.
@@ -54,6 +56,7 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
         "navigation": "tsukuba2026/tsukuba2026_navigation_roadway_side_only_015m.yaml",
         "localization": "tsukuba2026/tsukuba2026_localization_020m.yaml",
         "pointcloud": "tsukuba2026/tsukuba2026.pcd",
+        "stop_zones": "tsukuba2026/tsukuba2026_stop_bands_015m_v1.2.pgm",
     }
     assert navigation["image"] == "tsukuba2026_navigation_roadway_side_only_015m.pgm"
     assert navigation["resolution"] == 0.15

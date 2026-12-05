@@ -3,6 +3,7 @@ site:
   map:
     navigation: tsukuba2026/tsukuba2026_navigation_roadway_side_only_015m.yaml  # /map: 車道側の0.15 m試験地図
     localization: tsukuba2026/tsukuba2026_localization_020m.yaml  # /map_loc: 未編集地図の0.20 m版
+    stop_zones: tsukuba2026/tsukuba2026_stop_bands_015m_v1.2.pgm
     pointcloud: tsukuba2026/tsukuba2026.pcd
 
 daifuku_perception:
