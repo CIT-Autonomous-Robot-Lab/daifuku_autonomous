@@ -77,7 +77,10 @@ def test_installed_site_composes_its_maps_and_one_watcher(
     vi = navigation['vi_planner']['ros__parameters']
     if site in {'tsudanuma', 'tsudanuma_exp', 'tsukuba2026'}:
         map_info = params.load(context.launch_configurations['map'])
-        assert map_info['resolution'] * vi['map_scale'] == pytest.approx(0.20)
+        expected_resolution = 0.15 if site == 'tsukuba2026' else 0.20
+        assert map_info['resolution'] * vi['map_scale'] == pytest.approx(expected_resolution)
+    stop_gate = navigation['stop_zone_gate']['ros__parameters']
+    assert stop_gate['max_stop_step'] == (5 if site == 'tsukuba2026' else 254)
     if site == 'tsudanuma_exp':
         costmap = Path(context.launch_configurations['costmap_yaml'])
         assert (costmap.parent / params.load(costmap)['image']).is_file()

@@ -31,6 +31,16 @@ MAPS = ROOT / "src/daifuku_maps/maps/tsukuba2026"
     ("tsukuba2026_localization_020m.pgm", "ec4b21ec16ccf6cd7474f73f77ef7962b6e7a2b36183b06b8b2f69dd359b01d6"),
     ("tsukuba2026_navigation_020m.pgm", "5ec373a9fd52375f82fa503950546b4f2a1b7c2590a48bb5c7c71cbe6dc62e8f"),
     ("tsukuba2026_navigation_030m.pgm", "911fc605639cda25b4c8ef873349db6d1960ee27512d707c6f2109f4f7bb7197"),
+    ("tsukuba2026_navigation_roadway_side_only_015m.pgm",
+     "a26f47686de2e51744c703aa7dbe10ca677b1eec1528dd9fb2fc7faf4b06e74d"),
+    ("tsukuba2026_navigation_roadway_side_only_015m_v1.1.pgm",
+     "96abd2bdff8ca86325f7cbb0f6a477eb62f670d2a74b2f32ea3e493b43feb6d6"),
+    ("tsukuba2026_navigation_roadway_side_only_015m_v1.2.pgm",
+     "90e9f759e29ce6508c9ef22c785bbb80d160a9a0e79e2983f88fff6213fbd312"),
+    ("tsukuba2026_stop_bands_015m_v1.2.pgm",
+     "24295141d14e37f68a9bd0000d779760703acf58259e448ed87257adee34f4a0"),
+    ("tsukuba2026_stop_bands_015m_v1.3.pgm",
+     "f54fe59155b6a01536004c55b91ead63d02785c7238851c536a171f8d98e3586"),
 ])
 def test_provided_map_pixels_are_preserved(name: str, digest: str) -> None:
     # Given: fingerprints of the original and edited maps after downsampling.
@@ -49,12 +59,13 @@ def test_navigation_and_localization_keep_the_provided_world_frame() -> None:
     localization = yaml.safe_load((MAPS.parent / maps["localization"]).read_text(encoding="utf-8"))
     # Then: planning uses the edit, localization uses the original in the same frame.
     assert maps == {
-        "navigation": "tsukuba2026/tsukuba2026_navigation_020m.yaml",
+        "navigation": "tsukuba2026/tsukuba2026_navigation_roadway_side_only_015m_v1.2.yaml",
         "localization": "tsukuba2026/tsukuba2026_localization_020m.yaml",
         "pointcloud": "tsukuba2026/tsukuba2026.pcd",
+        "stop_zones": "tsukuba2026/tsukuba2026_stop_bands_015m_v1.3.pgm",
     }
-    assert navigation["image"] == "tsukuba2026_navigation_020m.pgm"
-    assert navigation["resolution"] == 0.2
+    assert navigation["image"] == "tsukuba2026_navigation_roadway_side_only_015m_v1.2.pgm"
+    assert navigation["resolution"] == 0.15
     assert localization["image"] == "tsukuba2026_localization_020m.pgm"
     assert navigation | {"image": localization["image"], "resolution": localization["resolution"]} == localization
     assert localization["resolution"] == 0.2
@@ -87,9 +98,12 @@ def test_planning_grid_supports_two_cell_transition_outcomes() -> None:
             assert np.any(blocks), (x, y, radius, resolution)
 
 
-def test_each_v11_waypoint_has_a_free_goal_cell_on_the_planning_map() -> None:
+@pytest.mark.parametrize("route_version", ["v1.1", "v1.3"])
+def test_each_waypoint_has_a_free_goal_cell_on_its_planning_map(route_version: str) -> None:
     profile = yaml.safe_load((ROOT / "src/daifuku_config/sites/tsukuba2026/overrides.yaml").read_text(encoding="utf-8"))
-    metadata = yaml.safe_load((MAPS.parent / profile["site"]["map"]["navigation"]).read_text(encoding="utf-8"))
+    selected = (MAPS / "tsukuba2026_navigation_020m.yaml" if route_version == "v1.1"
+                else MAPS.parent / profile["site"]["map"]["navigation"])
+    metadata = yaml.safe_load(selected.read_text(encoding="utf-8"))
     parameters = profile["daifuku_navigation"]["vi_planner"]["ros__parameters"]
     assert parameters["map_scale"] == 1
     resolution = float(np.float32(metadata["resolution"]))
@@ -98,7 +112,7 @@ def test_each_v11_waypoint_has_a_free_goal_cell_on_the_planning_map() -> None:
     _, size, _, pixels = (MAPS / metadata["image"]).read_bytes().split(b"\n", 3)
     width, height = map(int, size.split())
     free = np.frombuffer(pixels, dtype=np.uint8).reshape(height, width)[::-1] > 255 * (1 - metadata["free_thresh"])
-    route = MAPS.parent.parent / "waypoints/waypoints_tsukuba2026_v1.1.yaml"
+    route = MAPS.parent.parent / f"waypoints/waypoints_tsukuba2026_{route_version}.yaml"
     for waypoint in yaml.safe_load(route.read_text(encoding="utf-8"))["waypoints"]:
         x, y = (waypoint["position"][axis] for axis in ("x", "y"))
         ix, iy = math.floor((x - ox) / resolution), math.floor((y - oy) / resolution)

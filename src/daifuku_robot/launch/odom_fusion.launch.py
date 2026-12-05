@@ -36,13 +36,15 @@
 
 import os
 import sys
+from xml.etree import ElementTree
 
+from ament_index_python.packages import get_package_share_directory
 from daifuku_config import env_bool_default, is_true, params, value
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
+from launch_ros.actions import LifecycleNode, Node
 
 # 共通部品はこの launch ディレクトリの直下 (daifuku_robot_launch/) にある。
 _LAUNCH_DIR = os.path.dirname(os.path.realpath(__file__))
@@ -64,6 +66,35 @@ def validate(context, *args, **kwargs):
     return []
 
 
+def launch_ekf(context):
+    package = 'robot_localization'
+    manifest = os.path.join(get_package_share_directory(package), 'package.xml')
+    version = ElementTree.parse(manifest).getroot().find('version')
+    if version is None or version.text is None:
+        raise RuntimeError(f'{manifest}: missing package version')
+    # robot_localization 3.11.0 から EKF は configure / activate が必要。
+    lifecycle = tuple(map(int, version.text.split('.'))) >= (3, 11, 0)
+    node_type = LifecycleNode if lifecycle else Node
+    lifecycle_options = {'namespace': '', 'autostart': True} if lifecycle else {}
+    return [node_type(
+        package=package,
+        executable='ekf_node',
+        name='ekf_filter_node',
+        output='screen',
+        parameters=[
+            LaunchConfiguration('mid360_ekf_params_file'),
+            {
+                'use_sim_time': LaunchConfiguration('use_sim_time'),
+                'odom0': LaunchConfiguration('wheel_odom_topic'),
+                'imu0': '/imu/mid360',
+                'base_link_frame': LaunchConfiguration('base_frame'),
+            },
+        ],
+        remappings=[('odometry/filtered', LaunchConfiguration('odom_topic'))],
+        **lifecycle_options,
+    )]
+
+
 def generate_launch_description():
     config_root = params.config_root('daifuku_robot')
     sensors_dir = os.path.join(config_root, 'sensors')
@@ -72,8 +103,6 @@ def generate_launch_description():
     use_mid360_imu = LaunchConfiguration('use_mid360_imu')
     mid360_ekf_params_file = LaunchConfiguration('mid360_ekf_params_file')
     wheel_odom_topic = LaunchConfiguration('wheel_odom_topic')
-    odom_topic = LaunchConfiguration('odom_topic')
-    base_frame = LaunchConfiguration('base_frame')
 
     # 生の 200 Hz を C++ で最大 50 Hz に間引き、Python 前処理の負荷を抑える。
     # BEST_EFFORT・深さ 1 で最新値を取り、RELIABLE の再送待ちを避ける。
@@ -114,24 +143,6 @@ def generate_launch_description():
             ('wheel_odom_in', wheel_odom_topic),
             ('wheel_yaw_out', '/wheel/yaw_fallback'),
         ],
-    )
-
-    ekf = Node(
-        condition=IfCondition(use_mid360_imu),
-        package='robot_localization',
-        executable='ekf_node',
-        name='ekf_filter_node',
-        output='screen',
-        parameters=[
-            mid360_ekf_params_file,
-            {
-                'use_sim_time': use_sim_time,
-                'odom0': wheel_odom_topic,
-                'imu0': '/imu/mid360',
-                'base_link_frame': base_frame,
-            },
-        ],
-        remappings=[('odometry/filtered', odom_topic)],
     )
 
     return LaunchDescription([
@@ -179,5 +190,5 @@ def generate_launch_description():
 
         imu_throttle,
         prepare_imu,
-        ekf,
+        OpaqueFunction(function=launch_ekf, condition=IfCondition(use_mid360_imu)),
     ])
