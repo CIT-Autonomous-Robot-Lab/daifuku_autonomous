@@ -3,9 +3,8 @@
 # マウントし、前回の build/ はホストに残るので差分だけが建て直される。
 # shell.nixの環境は /ros_entrypoint.sh が読み込み済み。
 #
-# **パッケージは名前で選ばない。** src/ にあるものは全部建て、建てられないものだけを
-# 下の SKIP_PACKAGES で外す。パッケージを足してもこのファイルは直さなくてよい
-# (Pi で建たないものを足したときだけ SKIP_PACKAGES に足す)。
+# src/ のパッケージは原則まとめて建てる。実機で単独ビルドしないものだけを
+# SKIP_PACKAGES で外す。
 #
 # 依存はshell.nixで固定する。追加時は `docker compose build` で反映する。
 set -eo pipefail
@@ -16,9 +15,9 @@ WS="${ROS_WS:-/opt/ros_ws}"
 BUILD_JOBS="${BUILD_JOBS:-4}"
 REPOS_FILE="${WS}/daifuku_autonomous.repos"
 
-# **Pi では建てないもの。** 実機プロファイルに rqt と RViz が
-# 無いので、この 2 つを建てるとビルドが落ちる。
-SKIP_PACKAGES=(daifuku_rqt daifuku_waypoint_manager)
+# 実機プロファイルに rqt/RViz はない。vi_bench は計測専用で、vi_lib は vi_planner が Cargo のパス依存として建てる。
+# ROS 非依存の Cargo タスクを独立に走らせると、増分ビルドで入れ替え中の ROS クレートを共有 Cargo 設定から参照しうる。
+SKIP_PACKAGES=(daifuku_rqt daifuku_waypoint_manager vi_bench vi_lib)
 
 cd "${WS}"
 mkdir -p src
