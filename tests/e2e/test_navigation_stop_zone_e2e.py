@@ -12,6 +12,7 @@
 # limitations under the License.
 """地図上の停止ゾーンで機体が止まり、再開で同じゴールへ進む."""
 
+from math import ceil
 from pathlib import Path
 import tempfile
 
@@ -40,7 +41,10 @@ def generate_test_description() -> LaunchDescription:
     height, width = grid.occupied.shape
     pixels = np.full((height, width), 255, dtype=np.uint8)
     first, last = (round((x - grid.origin[0]) / grid.resolution) for x in ZONE_X)
-    pixels[:, first:last] = 1
+    # ゲートは推定位置で反応し、合否は真値で判定する。停止を許す範囲は
+    # 変えず、テスト用マスクを自己位置誤差の分だけ内側に塗る。
+    inset = ceil(suite.LOCALIZATION_TOLERANCE_M / grid.resolution)
+    pixels[:, first + inset:last - inset] = 1
     mask = workdir / 'stop_zone.pgm'
     mask.write_bytes(f'P5\n{width} {height}\n255\n'.encode() + pixels.tobytes())
     return suite.navigation_stack(map_yaml, {'stop_zone_mask': str(mask)})
