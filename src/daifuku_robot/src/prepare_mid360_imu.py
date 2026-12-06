@@ -167,7 +167,7 @@ class PrepareMid360Imu(Node):
             # Once per ~10 windows: at 44 Hz and 100 samples that is a
             # line every 23 s, enough to notice without drowning the log.
             if self._rejected % 10 == 1:
-                self.get_logger().warn(
+                self.get_logger().warning(
                     'prepare_mid360_imu: still moving, so the gyro bias is not '
                     'measured yet (%d windows rejected; the gate is z, limits '
                     'are |mean| <= %.4f and sd <= %.4f rad/s). '

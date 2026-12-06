@@ -158,9 +158,11 @@ def generate_launch_description():
             Node(package='daifuku_navigation', executable='stop_zone_gate.py',
                  name='stop_zone_gate',
                  condition=LaunchConfigurationNotEquals('stop_zone_mask', ''), remappings=tf,
-                 parameters=[{'use_sim_time': sim,
-                              'mask': ParameterValue(stop_mask, value_type=str),
-                              'map_yaml': ParameterValue(LC('map'), value_type=str)}], **common),
+                 parameters=[configured, {
+                     'use_sim_time': sim,
+                     'mask': ParameterValue(stop_mask, value_type=str),
+                     'map_yaml': ParameterValue(LC('map'), value_type=str),
+                 }], **common),
             Node(package='nav2_velocity_smoother', executable='velocity_smoother',
                  name='velocity_smoother', condition=IfCondition(smooth),
                  parameters=[configured], remappings=tf + [

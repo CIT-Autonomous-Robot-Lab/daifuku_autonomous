@@ -131,20 +131,30 @@ class GateBus:
         self.output.clear()
         self.wait(lambda: len(self.output) >= 3 and self.output[-3:] == [expected] * 3)
 
+    def expect_velocity_for_ticks(self, expected: tuple[float, float], count: int) -> None:
+        self.output.clear()
+        self.ticks(count)
+        assert set(self.output) == {expected}
+
 
 @pytest.fixture
 def bus(mask_files: tuple[Path, Path], request: pytest.FixtureRequest) -> Iterator[GateBus]:
     mask, map_yaml = mask_files
     mode = getattr(request, 'param', None)
+    extra = ['-p', 'max_stop_step:=5'] if mode == 'bounded' else []
     if mode == 'blank':
         mask = Path(get_package_share_directory('daifuku_maps')) / 'maps/stop_zones_blank.pgm'
         map_yaml = map_yaml.with_name('not-loaded.yaml')
-    elif mode == 'ordered':
+    elif mode in ('ordered', 'bounded'):
         header = b'P5\n10 2\n255\n'
         (map_yaml.parent / 'map.pgm').write_bytes(header + bytes([255] * 20))
-        mask.write_bytes(header + bytes([0, 1, 3, 2, 3, 255, 4, 1, 254, 5] + [255] * 10))
+        if mode == 'bounded':
+            row = [0, 5, 11, 10, 16, 15, 20, 254, 255, 30]
+        else:
+            row = [0, 1, 3, 2, 3, 255, 4, 1, 254, 5]
+        mask.write_bytes(header + bytes(row + [255] * 10))
     gate_script = Path(__file__).resolve().parents[1] / 'src/stop_zone_gate.py'
-    rclpy.init(args=['--ros-args', '-p', f'mask:={mask}', '-p', f'map_yaml:={map_yaml}'])
+    rclpy.init(args=['--ros-args', '-p', f'mask:={mask}', '-p', f'map_yaml:={map_yaml}', *extra])
     executor = SingleThreadedExecutor()
     gate = runpy.run_path(str(gate_script))['StopZoneGate']()
     executor.add_node(gate)
@@ -174,18 +184,14 @@ def test_stop_counter_jumps_to_detected_number_plus_one(bus: GateBus) -> None:
     bus.expect_velocity((0.4, 0.3))
     bus.resume()  # A press outside a stop must not pre-authorize the next number.
     bus.position = 0.5  # 0 is background too.
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.4, 0.3)}
+    bus.expect_velocity_for_ticks((0.4, 0.3), 6)
 
     bus.position = 1.5  # 1 -> next minimum 2.
     bus.expect_velocity((0.0, 0.0))
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
     bus.position = 7.5  # Another 1 is already below the counter.
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.4, 0.3)}
+    bus.expect_velocity_for_ticks((0.4, 0.3), 6)
 
     bus.position = 2.5  # 3 -> next minimum 4, even though 2 was never visited.
     bus.expect_velocity((0.0, 0.0))
@@ -193,9 +199,7 @@ def test_stop_counter_jumps_to_detected_number_plus_one(bus: GateBus) -> None:
     bus.expect_velocity((0.4, 0.3))
     for position in (3.5, 4.5, 1.5):  # Unvisited 2, another 3, then the original 1.
         bus.position = position
-        bus.output.clear()
-        bus.ticks(6)
-        assert set(bus.output) == {(0.4, 0.3)}
+        bus.expect_velocity_for_ticks((0.4, 0.3), 6)
     bus.position = 6.5  # Exact next minimum, 4.
     bus.expect_velocity((0.0, 0.0))
     bus.resume()
@@ -206,9 +210,7 @@ def test_stop_counter_jumps_to_detected_number_plus_one(bus: GateBus) -> None:
     bus.expect_velocity((0.4, 0.3))
     for position in (9.5, 5.5):  # 5 and white still pass with a minimum of 255.
         bus.position = position
-        bus.output.clear()
-        bus.ticks(6)
-        assert set(bus.output) == {(0.4, 0.3)}
+        bus.expect_velocity_for_ticks((0.4, 0.3), 6)
 
 
 @pytest.mark.parametrize('bus', ['ordered'], indirect=True)
@@ -218,10 +220,31 @@ def test_braking_into_higher_number_does_not_consume_it_before_resume(bus: GateB
     bus.position = 2.5
     bus.ticks(6)
     bus.resume()
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.0, 0.0)}
+    bus.expect_velocity_for_ticks((0.0, 0.0), 6)
 
+    bus.resume()
+    bus.expect_velocity((0.4, 0.3))
+
+
+@pytest.mark.parametrize('bus', ['bounded'], indirect=True)
+def test_stop_counter_ignores_jumps_without_advancing(bus: GateBus) -> None:
+    bus.position = 0.5  # Shade 0 never stops.
+    bus.expect_velocity((0.4, 0.3))
+    for stop, out_of_window in ((1.5, 2.5), (3.5, 4.5), (5.5, 7.5), (6.5, 9.5)):
+        bus.position = stop  # 5, 10, 15, 20: an increment of exactly five is accepted.
+        bus.expect_velocity((0.0, 0.0))
+        bus.resume()
+        bus.expect_velocity((0.4, 0.3))
+        bus.position = out_of_window
+        bus.expect_velocity_for_ticks((0.4, 0.3), 6)
+
+
+@pytest.mark.parametrize('bus', ['bounded'], indirect=True)
+def test_first_positive_stop_is_not_bounded_by_the_step(bus: GateBus) -> None:
+    bus.position = 8.5  # White; no earlier positive number has been seen.
+    bus.expect_velocity((0.4, 0.3))
+    bus.position = 9.5  # First stop is 30, even with a configured step of 5.
+    bus.expect_velocity((0.0, 0.0))
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
 
@@ -231,9 +254,7 @@ def test_outside_mask_passes_velocity_without_resume(bus: GateBus) -> None:
     bus.expect_velocity((0.4, 0.3))
 
     bus.position = 3.5
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.4, 0.3)}
+    bus.expect_velocity_for_ticks((0.4, 0.3), 6)
 
 
 def test_nonfinite_position_holds_through_recovery_until_resume(bus: GateBus) -> None:
@@ -242,9 +263,7 @@ def test_nonfinite_position_holds_through_recovery_until_resume(bus: GateBus) ->
     bus.expect_velocity((0.0, 0.0))
 
     bus.position = 5.5  # A valid position outside the mask cannot clear the hold.
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.0, 0.0)}
+    bus.expect_velocity_for_ticks((0.0, 0.0), 6)
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
 
@@ -257,16 +276,12 @@ def test_stop_stays_held_when_leaving_zone_before_resume(
     bus.position = 0.5
     bus.expect_velocity((0.0, 0.0))
     bus.position = exit_position  # The robot left the zone while braking.
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.0, 0.0)}
+    bus.expect_velocity_for_ticks((0.0, 0.0), 6)
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
 
     bus.position = 0.5
-    bus.output.clear()
-    bus.ticks(6)
-    assert set(bus.output) == {(0.4, 0.3)}
+    bus.expect_velocity_for_ticks((0.4, 0.3), 6)
 
 
 @pytest.mark.parametrize(('input_name', 'age_seconds'), [('odom', 0.5), ('tf', 29.5)])
@@ -280,9 +295,7 @@ def test_pose_input_loss_holds_through_recovery_until_new_resume(
     bus.resume()  # Invalid pose: do not consume this as a future acknowledgement.
     bus.ticks(3)
     setattr(bus, f'{input_name}_enabled', True)
-    bus.output.clear()
-    bus.ticks(12)
-    assert set(bus.output) == {(0.0, 0.0)}
+    bus.expect_velocity_for_ticks((0.0, 0.0), 12)
     bus.resume()
     bus.expect_velocity((0.4, 0.3))
 

@@ -18,6 +18,7 @@ from typing import Final
 
 from geometry_msgs.msg import Point, Transform, Twist
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import IntegerRange, ParameterDescriptor
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -55,12 +56,19 @@ class StopZoneGate(Node):
         super().__init__('stop_zone_gate')
         mask = self.declare_parameter('mask', '').get_parameter_value().string_value
         map_yaml = self.declare_parameter('map_yaml', '').get_parameter_value().string_value
+        max_stop_step = self.declare_parameter(
+            'max_stop_step', BACKGROUND_SHADE - 1,
+            descriptor=ParameterDescriptor(
+                read_only=True,
+                integer_range=[IntegerRange(from_value=1, to_value=BACKGROUND_SHADE - 1, step=1)],
+            ),
+        ).get_parameter_value().integer_value
         self._mask = StopMask.load(Path(mask), Path(map_yaml))
         self._out = self.create_publisher(Twist, 'cmd_vel_gated', 1)
         self.create_subscription(Twist, 'cmd_vel_nav', self._on_command, 1)
         if self._mask is None:
             return
-        self._state = StopZoneState()
+        self._state = StopZoneState(max_stop_step)
         self._odom: Odometry | None = None
         self._map_stamp: int | None = None
         self._map_seen_ns = 0

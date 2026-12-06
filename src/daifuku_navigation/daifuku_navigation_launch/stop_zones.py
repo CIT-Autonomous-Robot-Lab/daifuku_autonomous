@@ -21,7 +21,6 @@ from typing import BinaryIO, Final
 import yaml
 
 
-FIRST_STOP_SHADE: Final = 1
 BACKGROUND_SHADE: Final = 255
 _GAP: Final = rb'(?:\s|#[^\n]*\n)+'
 _PGM_HEADER: Final = re.compile(
