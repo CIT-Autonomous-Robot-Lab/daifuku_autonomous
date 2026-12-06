@@ -78,8 +78,6 @@ def generate_test_description():
             # わざと嘘の指紋。これで「起動時と設定が違う」状態になる。
             'digest': 'stale',
             # 固定した構成も設定ファイルの変更では終了する。
-            'follow': False,
-            'watch_site': False,
             'action': 'shutdown',
             # 既定は 30 秒。そのままだとテストがその間ただ待つ。
             'min_uptime_sec': 0.0,

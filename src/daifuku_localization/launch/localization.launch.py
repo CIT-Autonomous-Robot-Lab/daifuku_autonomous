@@ -130,11 +130,6 @@ def generate_launch_description():
         DeclareLaunchArgument('use_respawn', default_value='false'),
         DeclareLaunchArgument('log_level', default_value='info'),
         DeclareLaunchArgument('leveling', default_value='false'),
-        *params.declare_args(),
-        OpaqueFunction(function=params.compose, kwargs={
-            'package': 'daifuku_localization', 'config_root': root,
-            'targets': ['amcl_params_file', 'emcl2_params_file', 'emcl3d_params_file'],
-        }),
         GroupAction([
             PushRosNamespace(LC('namespace'), condition=IfCondition(LC('use_namespace'))),
             Node(package='daifuku_localization', executable='localization_gravity.py',

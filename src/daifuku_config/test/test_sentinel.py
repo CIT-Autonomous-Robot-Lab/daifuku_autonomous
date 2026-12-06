@@ -15,9 +15,11 @@
 
 from daifuku_config import config_sentinel, monitoring, params
 from daifuku_config.config_sentinel import ConfigSentinel
+from daifuku_config.site_bus import SITE_TOPIC
 from launch import LaunchContext
 from nav_msgs.msg import Odometry
 import pytest
+import rclpy
 
 
 class Log:
@@ -41,12 +43,8 @@ def sentinel(tmp_path, monkeypatch):
     node._files = []
     node._params_dir = ''
     node._site = ''
-    node._watch_site = False
-    node._follow = False
-    node._announced = ''
     node._digest = monitoring.config_digest('', node._package, str(tmp_path))
     node._action = 'shutdown'
-    node._no_manager_said = False
     node._started = 0.0
     node._min_uptime = 0.0
     node._repeat = 0.0
@@ -70,11 +68,34 @@ def test_fixed_profile_file_change_requests_restart(sentinel):
     assert node.exit_requested
 
 
-def test_fixed_profile_ignores_new_site_announcement(sentinel):
-    node, _path = sentinel
-    node._announced = 'other'
-    node._poll()
-    assert not node.exit_requested
+def test_sentinel_does_not_listen_for_site_selection_with_old_parameters(
+    tmp_path, monkeypatch,
+) -> None:
+    """Even stale parameter files cannot make a running profile follow site selection."""
+    monkeypatch.setenv('ROS_DOMAIN_ID', '77')
+    monkeypatch.setenv('ROS_LOCALHOST_ONLY', '1')
+    rclpy.init(args=[
+        '--ros-args',
+        '-p', 'package:=daifuku_robot',
+        '-p', f'config_root:={tmp_path}',
+        '-p', 'site:=tsudanuma',
+        '-p', 'follow:=true',
+        '-p', 'watch_site:=true',
+    ])
+    try:
+        node = ConfigSentinel()
+        try:
+            topics = {
+                name for name, _ in node.get_subscriber_names_and_types_by_node(
+                    node.get_name(), node.get_namespace(),
+                )
+            }
+            assert '/odom' in topics
+            assert SITE_TOPIC not in topics
+        finally:
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
 
 
 def test_moving_robot_waits_until_stationary(sentinel, monkeypatch):
@@ -194,7 +215,7 @@ def test_top_level_gets_exactly_one_sentinel(tmp_path):
     )
     actions = params.sentinel_actions(
         context, package='daifuku_robot', config_root=str(tmp_path),
-        packages=['daifuku_robot'], files=[], watch_site=False,
+        packages=['daifuku_robot'], files=[],
     )
     from launch_ros.actions import Node
 

@@ -54,7 +54,6 @@ from .paths import (  # noqa: F401
 from .watch_launch import (  # noqa: F401
     _on_sentinel_exit,
     declare_watch_arg,
-    follows_site,
     sentinel_actions,
 )
 

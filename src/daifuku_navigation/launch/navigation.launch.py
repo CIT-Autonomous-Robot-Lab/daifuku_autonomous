@@ -31,7 +31,7 @@ from launch_ros.actions import Node, PushRosNamespace, SetParametersFromFile
 from launch_ros.descriptions import ParameterFile, ParameterValue
 from nav2_common.launch import RewrittenYaml
 
-from daifuku_navigation_launch import backends, nav2_params
+from daifuku_navigation_launch import backends
 
 
 class ExternalPoseMaxAge(Substitution):
@@ -95,11 +95,9 @@ def generate_launch_description():
         DeclareLaunchArgument('map_server_backend', default_value='vq', choices=['vq', 'nav2']),
         DeclareLaunchArgument('namespace', default_value=''),
         DeclareLaunchArgument('use_namespace', default_value='false'),
-        DeclareLaunchArgument('params_file', default_value=''),
-        DeclareLaunchArgument('params_dir', default_value=os.path.join(root, 'nav2')),
+        DeclareLaunchArgument('params_file', description='合成済みの navigation 設定'),
         DeclareLaunchArgument('bond_params_file',
                               default_value=os.path.join(root, 'lifecycle_bond.yaml')),
-        *params.declare_args(),
         DeclareLaunchArgument('localization', default_value='emcl2'),
         DeclareLaunchArgument('emcl2_package', default_value='emcl2'),
         DeclareLaunchArgument('velocity_smoother', default_value='true'),
@@ -109,11 +107,6 @@ def generate_launch_description():
         DeclareLaunchArgument('autostart', default_value='true'),
         DeclareLaunchArgument('use_respawn', default_value='false'),
         DeclareLaunchArgument('log_level', default_value='info'),
-        OpaqueFunction(function=params.compose, kwargs={
-            'package': 'daifuku_navigation', 'config_root': root,
-            'targets': ['params_file', 'bond_params_file'],
-            'base_resolvers': {'params_file': nav2_params.fragments_resolver},
-        }),
         OpaqueFunction(function=backends.validate_localization),
         OpaqueFunction(function=backends.validate_vi_package),
         OpaqueFunction(function=configure_stop_zone_mask),
@@ -165,9 +158,11 @@ def generate_launch_description():
             Node(package='daifuku_navigation', executable='stop_zone_gate.py',
                  name='stop_zone_gate',
                  condition=LaunchConfigurationNotEquals('stop_zone_mask', ''), remappings=tf,
-                 parameters=[{'use_sim_time': sim,
-                              'mask': ParameterValue(stop_mask, value_type=str),
-                              'map_yaml': ParameterValue(LC('map'), value_type=str)}], **common),
+                 parameters=[configured, {
+                     'use_sim_time': sim,
+                     'mask': ParameterValue(stop_mask, value_type=str),
+                     'map_yaml': ParameterValue(LC('map'), value_type=str),
+                 }], **common),
             Node(package='nav2_velocity_smoother', executable='velocity_smoother',
                  name='velocity_smoother', condition=IfCondition(smooth),
                  parameters=[configured], remappings=tf + [

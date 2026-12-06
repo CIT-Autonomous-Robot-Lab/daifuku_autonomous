@@ -220,7 +220,7 @@ OS・Docker・航法ワークスペースはmicroSDに置き、外付けSSDは�
 
 つくば2026を使う場合は、起動前に
 `src/daifuku_maps/maps/tsukuba2026/` の `tsukuba2026_localization_020m.pgm` と
-`tsukuba2026_navigation_020m.pgm` がGit LFSのポインタではなく実体であることを確認します。
+`tsukuba2026_navigation_roadway_side_only_015m.pgm` がGit LFSのポインタではなく実体であることを確認します。
 取得できなかった場合は [セットアップ手順](../../tools/image/README.md#リポジトリの持ち込み方)
 に従ってください。
 

@@ -25,7 +25,6 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMetaObject>
-#include <QPointer>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QTimer>
@@ -48,7 +47,7 @@ constexpr char kMarkerTopic[] = "/waypoint/markers";
 constexpr char kWaypointPathTopic[] = "/waypoint/route";
 // 停止点の番号。順路と同じく latch する。
 constexpr char kStopsTopic[] = "/waypoint/stops";
-// 開始と再開の要求。区間を切って /follow_waypoints へ送るのは waypoint_runner。
+// 開始・再開・取消の要求。action を操作するのは機体側の waypoint_runner。
 // 再開は joy_teleop もゲームパッドの B で出す。
 constexpr char kStartTopic[] = "/waypoint/start";
 constexpr char kResumeTopic[] = "/waypoint/resume";
@@ -59,11 +58,6 @@ constexpr char kNextTopic[] = "/waypoint/next";
 constexpr char kReadyTopic[] = "/waypoint/ready";
 // /waypoint/next の値。走行中は次に送る点が決まっていない。
 constexpr int kFollowing = -1;
-constexpr char kActionName[] = "/follow_waypoints";
-// 単発ゴールも巡回と一緒に取り消す。
-constexpr char kNavigateActionName[] = "/navigate_to_pose";
-// action の裏にあるキャンセルサービス。空の goal_info = そのサーバの全ゴール。
-constexpr char kCancelServiceSuffix[] = "/_action/cancel_goal";
 constexpr char kClickedPointTopic[] = "/clicked_point";
 constexpr char kWaypointPoseTopic[] = "/waypoint/pose";
 // 機体の位置を取る TF フレーム。本リポジトリの約束は base_footprint だが、それを出さない
@@ -73,10 +67,6 @@ constexpr char kRobotFrameFallback[] = "base_link";
 constexpr int kLeadIntervalMs = 500;
 // これ未満しか機体が動いていなければマーカを出し直さない。
 constexpr double kLeadMoveThreshold = 0.05;
-// 取り消しを投げ直す間隔と回数 (250ms × 8 = 2 秒)。1 発で済ませると、無線で
-// その 1 発が落ちたときに**エラーも出ないまま何も止まらない**。届くまで繰り返す。
-constexpr int kCancelBurstIntervalMs = 250;
-constexpr int kCancelBursts = 8;
 using Marker = visualization_msgs::msg::Marker;
 
 Marker makeMarker(
@@ -176,18 +166,9 @@ void WaypointManagerPanel::onInitialize()
         updateButtons();
       }, Qt::QueuedConnection);
     });
-  // Cancel が名指しではなくこちらを使う。action クライアントを 2 つ持たずに済む
-  // (NavigateToPose 側は送る用が無いのに購読とクライアントが一式生える)。
-  for (const char * action : {kActionName, kNavigateActionName}) {
-    cancel_clients_.push_back(
-      node_->create_client<CancelGoalSrv>(std::string(action) + kCancelServiceSuffix));
-    cancel_client_names_.push_back(QString::fromUtf8(action));
-  }
   lead_timer_ = new QTimer(this);
   connect(lead_timer_, &QTimer::timeout, this, &WaypointManagerPanel::updateLead);
   lead_timer_->start(kLeadIntervalMs);
-  cancel_timer_ = new QTimer(this);
-  connect(cancel_timer_, &QTimer::timeout, this, &WaypointManagerPanel::sendCancelBurst);
   publishMarkers();
   setStatus("Waiting");
   updateButtons();
@@ -840,73 +821,12 @@ void WaypointManagerPanel::resumeFollowing()
 
 void WaypointManagerPanel::cancelFollowing()
 {
-  // **ゴールを名指しでは止めない。** パネルがゴールを持っていない場面 —
-  // RViz を立て直した後、サーバが
-  // 見えなくなって諦めた後 — でも同じ 1 つの経路で止めたいため。名指しでしか
-  // 止められない作りだと、そのどれもが「Cancel が効かない」になる。
-  if (cancel_clients_.empty()) {
-    setStatus("Error: no cancel service client (the panel failed to initialize)");
+  if (!cancel_publisher_ || cancel_publisher_->get_subscription_count() == 0) {
+    setStatus("Waypoint runner is not reachable. Check that the robot has stopped.");
     return;
   }
-  cancel_bursts_ = kCancelBursts;
-  cancel_sent_any_ = false;
-  setStatus("Cancelling the tour and all running navigation goals...");
-  // 1 発目はその場で。残りをタイマで投げ直す。
-  sendCancelBurst();
-  if (cancel_bursts_ > 0 && cancel_timer_) {
-    cancel_timer_->start(kCancelBurstIntervalMs);
-  }
-  updateButtons();
-}
-
-void WaypointManagerPanel::sendCancelBurst()
-{
-  if (cancel_bursts_ > 0) {
-    --cancel_bursts_;
-  }
-  // STOP で一時停止中は action にゴールがない。機体側の再開待ちも解除する。
   cancel_publisher_->publish(std_msgs::msg::Empty());
-  QPointer<WaypointManagerPanel> panel(this);
-  for (size_t i = 0; i < cancel_clients_.size(); ++i) {
-    const auto & client = cancel_clients_[i];
-    // 居ないサーバへ出すと応答の来ない要求がクライアントに溜まり続けるだけ。
-    if (!client || !client->service_is_ready()) {
-      continue;
-    }
-    cancel_sent_any_ = true;
-    const QString name = cancel_client_names_[i];
-    // 空の goal_info (goal_id も stamp もゼロ) = そのサーバの全ゴール。
-    client->async_send_request(
-      std::make_shared<CancelGoalSrv::Request>(),
-      [panel, name](rclcpp::Client<CancelGoalSrv>::SharedFuture future) {
-        if (!panel) {return;}
-        const auto response = future.get();
-        const int count = response ? static_cast<int>(response->goals_canceling.size()) : 0;
-        // 止めるものが無かった応答は出さない (投げ直すたびに上書きされてしまう)。
-        if (count == 0) {return;}
-        QMetaObject::invokeMethod(panel, [panel, name, count]() {
-          if (!panel) {return;}
-          panel->setStatus(QString("Cancelling %1 goal(s) on %2").arg(count).arg(name));
-        }, Qt::QueuedConnection);
-      });
-  }
-  if (cancel_bursts_ > 0) {
-    return;
-  }
-
-  // ── 投げ切った ──
-  //
-  // 取り消した結果 (Canceled) は waypoint_runner が /waypoint/status で返す。
-  if (cancel_timer_) {
-    cancel_timer_->stop();
-  }
-  if (!cancel_sent_any_) {
-    // どちらの action にも取消を送れていない。走行中なら停止したとは限らない。
-    setStatus(
-      "Neither action cancel service is reachable. If the robot is still moving, "
-      "stop it with the joystick or the motor power.");
-  }
-  updateButtons();
+  setStatus("Cancel requested; wait for the robot's status.");
 }
 
 void WaypointManagerPanel::setStatus(const QString & status)
@@ -917,15 +837,11 @@ void WaypointManagerPanel::setStatus(const QString & status)
 void WaypointManagerPanel::updateButtons()
 {
   // 走っているか・止まっているかは waypoint_runner の /waypoint/next で知る。
-  const bool cancelling = cancel_bursts_ > 0;
   start_button_->setEnabled(
-    robot_ready_ && !waypoints_.empty() && !cancelling && robot_next_ != kFollowing);
-  resume_button_->setEnabled(robot_ready_ && !cancelling && robot_next_ > 0);
-  // **Cancel は常に押せる。** パネルが巡回を持っているかどうかと、機体が走って
-  // いるかどうかは別のこと — RViz を立て直した後、
-  // サーバが見えなくなって諦めた後は、どれもパネルがゴールを持っていないまま
-  // 機体だけが走っている。押せなくすると、その全部が「Cancel が効かない」になる。
-  cancel_button_->setEnabled(!cancel_clients_.empty());
+    robot_ready_ && !waypoints_.empty() && robot_next_ != kFollowing);
+  resume_button_->setEnabled(robot_ready_ && robot_next_ > 0);
+  // ゴールを出していないパネルからも取消を要求できる。
+  cancel_button_->setEnabled(static_cast<bool>(cancel_publisher_));
 }
 
 }  // namespace daifuku_waypoint_manager

@@ -24,6 +24,8 @@
 `OVERRIDES` や `site` ファイルから場所を暗黙に取り込みません。
 場所別の入口だけが固定した場所とスキャン構成を指定します。
 任意の `site.map.stop_zones` は、既定の全白マスクを場所別の停止マスクに差し替えます。
+`navigation/nav2/stop_zone_gate.yaml` の `max_stop_step` は最初の停止以降に受理する番号差の上限（1〜254）です。
+場所別では `daifuku_navigation.stop_zone_gate.ros__parameters.max_stop_step` で上書きします。
 形式と運用は[停止領域で B ボタンを待つ](../../docs/usage/navigation.md#停止領域で-b-ボタンを待つ)
 を参照してください。
 
@@ -31,7 +33,7 @@
 navigation は perception/localization/navigation、mapping は perception/mapping を
 監視し、対応する override の部分木と site メタデータだけを見ます。
 明示したスキャン構成、独自 params、extra_params_file も指紋と起動前検査へ含めます。
-`watch_site=False` は場所告知を無視する指定で、固定した override の変更検出は止めません。
+監視対象は起動時に選んだ設定です。次回用の場所告知は購読しません。
 `config_watch:=shutdown` は静止と起動前検査を満たしたとき非ゼロの専用終了コードで
 launch を終了します。`warn` は通知だけ、`off` は監視を立てません。
 
@@ -324,7 +326,7 @@ teleop 終了時はゼロを送ってください。仲裁を外すとドライ�
 | --- | --- | --- | --- | --- | --- |
 | `19f` | 0.05 m | 2 | 0.10 m | 密 | 約 655 MB |
 | `tsudanuma` / `tsudanuma_exp` | 0.10 m | 2 | 0.20 m | compact | sink 約 679 MiB |
-| `tsukuba2026` | 0.20 m | 1 | 0.20 m | compact | sink 約 5,342 MiB |
+| `tsukuba2026` | 0.15 m | 1 | 0.15 m | compact | 出力と索引で約 0.65 GB |
 
 メモリ値は場の目安で、プロセス全体のピークではありません。
 `map_scale` は VI 内部だけに効き、配信地図や外部推定器の解像度は変えません。
